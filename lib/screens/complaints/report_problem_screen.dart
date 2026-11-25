@@ -2,6 +2,8 @@ import '../../app_ui.dart';
 import '../../language/app_language.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../services/citizen_api_service.dart';
+import '../../services/citizen_storage_service.dart';
 import 'voice_recording_screen.dart';
 import 'location_map_screen.dart';
 
@@ -29,6 +31,84 @@ class _ReportProblemScreenState extends State<ReportProblemScreen> {
 
   XFile? selectedMedia;
   bool isVideo = false;
+
+  List<Map<String, dynamic>> _facilities = [];
+  String? _selectedFacility;
+  String? _extractedLocationClue;
+  bool _hasDraftToRestore = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkDraft();
+    _loadFacilities();
+    descriptionController.addListener(_detectLocationClues);
+  }
+
+  Future<void> _checkDraft() async {
+    final draft = await CitizenStorageService.instance.getComplaintDraft();
+    if (draft != null && mounted) {
+      setState(() => _hasDraftToRestore = true);
+    }
+  }
+
+  void _restoreDraft() async {
+    final draft = await CitizenStorageService.instance.getComplaintDraft();
+    if (draft != null && mounted) {
+      setState(() {
+        selectedCategory = draft['category']?.toString();
+        selectedDocument = draft['document']?.toString();
+        locationController.text = draft['location']?.toString() ?? '';
+        descriptionController.text = draft['description']?.toString() ?? '';
+        _hasDraftToRestore = false;
+      });
+      showMessage(AppLanguage.instance.translate('मसुदा यशस्वीरीत्या लोड केला.'));
+    }
+  }
+
+  Future<void> _saveDraft() async {
+    await CitizenStorageService.instance.saveComplaintDraft({
+      'category': selectedCategory,
+      'document': selectedDocument,
+      'location': locationController.text.trim(),
+      'description': descriptionController.text.trim(),
+    });
+    if (mounted) {
+      showMessage(AppLanguage.instance.translate('तक्रार मसुदा सुरक्षित जतन केला.'));
+    }
+  }
+
+  Future<void> _loadFacilities() async {
+    try {
+      final list = await CitizenApiService.instance.getVillageFacilities();
+      if (mounted) {
+        setState(() => _facilities = list);
+      }
+    } catch (_) {}
+  }
+
+  void _detectLocationClues() {
+    final text = descriptionController.text;
+    final keywords = [
+      'मंदिर', 'शाळा', 'विहीर', 'दवाखाना', 'चौक', 'वॉर्ड', 'गल्ली', 'तलाव', 'मारुती', 'बस स्टँड',
+      'स्मशानभूमी', 'अंगणवाडी', 'पाणी टाकी', 'पोस्ट ऑफिस', 'पुल', 'नाका'
+    ];
+
+    String? foundClue;
+    for (final kw in keywords) {
+      if (text.contains(kw)) {
+        final idx = text.indexOf(kw);
+        final start = (idx - 15).clamp(0, text.length);
+        final end = (idx + kw.length + 15).clamp(0, text.length);
+        foundClue = text.substring(start, end).trim();
+        break;
+      }
+    }
+
+    if (foundClue != _extractedLocationClue && mounted) {
+      setState(() => _extractedLocationClue = foundClue);
+    }
+  }
 
   // Image paths tumchya assets/images/complaints folder nusar aahet.
   // Tuple: title, image path, fallback icon, color.
@@ -168,6 +248,7 @@ class _ReportProblemScreenState extends State<ReportProblemScreen> {
 
   @override
   void dispose() {
+    descriptionController.removeListener(_detectLocationClues);
     locationController.dispose();
     descriptionController.dispose();
     super.dispose();
@@ -408,7 +489,7 @@ class _ReportProblemScreenState extends State<ReportProblemScreen> {
       context,
       MaterialPageRoute<String>(
         builder: (_) => VoiceRecordingScreen(
-          language: selectedLanguage,
+          language: AppLanguage.instance.language,
           onVoiceResult: (_) {},
         ),
       ),
@@ -481,10 +562,17 @@ class _ReportProblemScreenState extends State<ReportProblemScreen> {
       appBar: AppBar(
         backgroundColor: darkGreen,
         foregroundColor: Colors.white,
-        title: const Text(
-          'समस्या नोंदवा',
-          style: TextStyle(fontWeight: FontWeight.bold),
+        title: Text(
+          AppLanguage.instance.translate('समस्या नोंदवा'),
+          style: const TextStyle(fontWeight: FontWeight.bold),
         ),
+        actions: [
+          IconButton(
+            tooltip: AppLanguage.instance.translate('मसुदा जतन करा'),
+            icon: const Icon(Icons.save_outlined),
+            onPressed: _saveDraft,
+          ),
+        ],
       ),
       body: Stack(
         children: [
@@ -564,6 +652,33 @@ class _ReportProblemScreenState extends State<ReportProblemScreen> {
                           ],
                         ),
                       ),
+                      if (_hasDraftToRestore) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFE3F2FD),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: Colors.blue.shade300),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.restore_page_rounded, color: Colors.blue, size: 22),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  AppLanguage.instance.translate('मागील अपूर्ण मसुदा उपलब्ध आहे.'),
+                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF0D47A1)),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: _restoreDraft,
+                                child: Text(AppLanguage.instance.translate('पुनर्संचयित करा')),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 22),
                       _sectionTitle(
                         '१. तक्रारीची भाषा',
@@ -736,6 +851,29 @@ class _ReportProblemScreenState extends State<ReportProblemScreen> {
                           );
                         },
                       ),
+                      if (selectedCategory != null) ...[
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFE8F5E9),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: const Color(0xFFA5D6A7)),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.account_balance_outlined, color: darkGreen, size: 20),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  '${AppLanguage.instance.translate('जबाबदार विभाग')}: ${AppLanguage.instance.translate(departmentMapping[selectedCategory] ?? 'ग्रामपंचायत विभाग')}',
+                                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: darkGreen),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                       if (selectedDocument != null) ...[
                         const SizedBox(height: 12),
                         ListTile(
@@ -775,6 +913,69 @@ class _ReportProblemScreenState extends State<ReportProblemScreen> {
                                   )
                                 : null,
                       ),
+                      if (_extractedLocationClue != null && _extractedLocationClue!.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        InkWell(
+                          onTap: () {
+                            final cur = locationController.text.trim();
+                            if (cur.isEmpty) {
+                              locationController.text = _extractedLocationClue!;
+                            } else if (!cur.contains(_extractedLocationClue!)) {
+                              locationController.text = '$cur, $_extractedLocationClue';
+                            }
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFF9C4),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: const Color(0xFFFBC02D)),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.auto_awesome, size: 14, color: Color(0xFFF57F17)),
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    'AI ठिकाण शोध: "$_extractedLocationClue" (ठिकाणात जोडण्यासाठी दाबा)',
+                                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFFE65100)),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                      if (_facilities.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        DropdownButtonFormField<String>(
+                          initialValue: _selectedFacility,
+                          isExpanded: true,
+                          decoration: _decoration(
+                            'जवळची सार्वजनिक सुविधा निवडा (ऐच्छिक)',
+                            Icons.place_rounded,
+                          ),
+                          items: [
+                            DropdownMenuItem(value: null, child: Text(AppLanguage.instance.translate('कोणतीही सुविधा नाही'))),
+                            ..._facilities.map((f) {
+                              final fn = f['name']?.toString() ?? 'सुविधा';
+                              return DropdownMenuItem(value: fn, child: Text(fn, overflow: TextOverflow.ellipsis));
+                            }),
+                          ],
+                          onChanged: (val) {
+                            setState(() {
+                              _selectedFacility = val;
+                              if (val != null) {
+                                final cur = locationController.text.trim();
+                                if (!cur.contains(val)) {
+                                  locationController.text = cur.isEmpty ? val : '$cur ($val)';
+                                }
+                              }
+                            });
+                          },
+                        ),
+                      ],
                       const SizedBox(height: 22),
                       _sectionTitle(
                         '४. समस्येचे वर्णन',
@@ -797,10 +998,34 @@ class _ReportProblemScreenState extends State<ReportProblemScreen> {
                                   )
                                 : null,
                       ),
+                      ValueListenableBuilder<TextEditingValue>(
+                        valueListenable: descriptionController,
+                        builder: (_, val, __) {
+                          final len = val.text.trim().length;
+                          if (len > 0 && len < 15) {
+                            return Padding(
+                              padding: const EdgeInsets.only(top: 4, bottom: 6),
+                              child: Row(
+                                children: [
+                                  const Icon(Icons.info_outline, size: 14, color: Colors.orange),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      AppLanguage.instance.translate('तक्रार सविस्तर लिहा, जेणेकरून अधिकाऱ्यांना त्वरीत निवारण करता येईल.'),
+                                      style: const TextStyle(fontSize: 11, color: Colors.orange, fontWeight: FontWeight.bold),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }
+                          return const SizedBox.shrink();
+                        },
+                      ),
                       OutlinedButton.icon(
                         onPressed: openVoiceRecording,
                         icon: const Icon(Icons.mic_rounded),
-                        label: const Text('बोलून तक्रार सांगा'),
+                        label: Text(AppLanguage.instance.translate('बोलून तक्रार सांगा')),
                         style: OutlinedButton.styleFrom(
                           foregroundColor: green,
                           minimumSize: const Size(double.infinity, 46),
@@ -821,7 +1046,7 @@ class _ReportProblemScreenState extends State<ReportProblemScreen> {
                             child: OutlinedButton.icon(
                               onPressed: () => pickMedia(false),
                               icon: const Icon(Icons.add_a_photo_rounded),
-                              label: const Text('फोटो निवडा'),
+                              label: Text(AppLanguage.instance.translate('फोटो निवडा')),
                               style: OutlinedButton.styleFrom(
                                 foregroundColor: green,
                                 minimumSize: const Size(0, 46),
@@ -833,7 +1058,7 @@ class _ReportProblemScreenState extends State<ReportProblemScreen> {
                             child: OutlinedButton.icon(
                               onPressed: () => pickMedia(true),
                               icon: const Icon(Icons.video_library_rounded),
-                              label: const Text('व्हिडिओ निवडा'),
+                              label: Text(AppLanguage.instance.translate('व्हिडिओ निवडा')),
                               style: OutlinedButton.styleFrom(
                                 foregroundColor: green,
                                 minimumSize: const Size(0, 46),
@@ -876,8 +1101,8 @@ class _ReportProblemScreenState extends State<ReportProblemScreen> {
                         child: ElevatedButton.icon(
                           onPressed: submitComplaint,
                           icon: const Icon(Icons.arrow_forward_rounded),
-                          label: const Text(
-                            'पुढे जा — तक्रार तपासा',
+                          label: Text(
+                            AppLanguage.instance.translate('पुढे जा — तक्रार तपासा'),
                             style: TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.bold,
@@ -921,7 +1146,7 @@ class _ReportProblemScreenState extends State<ReportProblemScreen> {
         const SizedBox(width: 8),
         Expanded(
           child: Text(
-            title,
+            AppLanguage.instance.translate(title),
             style: const TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.bold,

@@ -1,6 +1,8 @@
 import '../../app_ui.dart';
 import '../../language/app_language.dart';
 import '../../services/complaint_storage.dart';
+import '../../services/complaint_api_service.dart';
+import 'complaint_detail_timeline_screen.dart';
 
 class MyComplaintsScreen extends StatefulWidget {
   const MyComplaintsScreen({super.key});
@@ -25,23 +27,58 @@ class _MyComplaintsScreenState extends State<MyComplaintsScreen> {
   }
 
   Future<void> _loadComplaints() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+
     try {
-      final data = await ComplaintStorage.getComplaints();
+      final backendComplaints =
+          await ComplaintApiService.instance.getCitizenComplaints();
+
+      final mapped = backendComplaints.map((item) {
+        return {
+          'id': '#${item['complaint_id'] ?? item['id']}',
+          'complaint_id': item['complaint_id'] ?? item['id'],
+          'category': item['category'] ?? 'ग्राम समस्या',
+          'location': item['exact_location'] ??
+              item['lane'] ??
+              item['area'] ??
+              'गाव परिसर',
+          'description': item['complaint_text'] ?? item['text'] ?? '',
+          'date': item['created_at']?.toString() ?? '',
+          'status': item['status'] ?? 'Pending',
+          'severity': item['severity'],
+          'priority_level': item['priority_level'],
+        };
+      }).toList();
 
       if (!mounted) return;
 
       setState(() {
-        _complaints =
-            data.map((item) => Map<String, dynamic>.from(item)).toList();
+        _complaints = mapped;
         _loading = false;
         _error = null;
       });
     } catch (e) {
-      if (!mounted) return;
+      // Fallback to local cache if offline
+      try {
+        final localData = await ComplaintStorage.getComplaints();
+        if (!mounted) return;
+        setState(() {
+          _complaints = localData
+              .map((item) => Map<String, dynamic>.from(item))
+              .toList();
+          _loading = false;
+          _error = null;
+        });
+        return;
+      } catch (_) {}
 
+      if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = 'तक्रारी लोड करता आल्या नाहीत.';
+        _error = 'तक्रारी लोड करता आल्या नाहीत: $e';
       });
     }
   }
@@ -418,7 +455,6 @@ class _MyComplaintsScreenState extends State<MyComplaintsScreen> {
 
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(19),
@@ -431,93 +467,131 @@ class _MyComplaintsScreenState extends State<MyComplaintsScreen> {
           ),
         ],
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                height: 45,
-                width: 45,
-                decoration: BoxDecoration(
-                  color: green.withValues(alpha: 0.10),
-                  borderRadius: BorderRadius.circular(13),
-                ),
-                child: const Icon(
-                  Icons.assignment_rounded,
-                  color: green,
-                  size: 26,
-                ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(19),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(19),
+          onTap: () async {
+            await Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => ComplaintDetailTimelineScreen(complaint: item),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
+            );
+            _loadComplaints();
+          },
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      category.isEmpty ? 'तक्रार' : category,
-                      softWrap: true,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: darkGreen,
+                    Container(
+                      height: 45,
+                      width: 45,
+                      decoration: BoxDecoration(
+                        color: green.withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(13),
+                      ),
+                      child: const Icon(
+                        Icons.assignment_rounded,
+                        color: green,
+                        size: 26,
                       ),
                     ),
-                    const SizedBox(height: 5),
-                    Text(
-                      'ID: $id',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: Colors.black54,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            category.isEmpty ? 'तक्रार' : category,
+                            softWrap: true,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                              color: darkGreen,
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                          Text(
+                            'ID: $id',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Colors.black54,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Text(
-            description,
-            translate: false,
-            style: const TextStyle(
-              fontSize: 14,
-              height: 1.4,
-              color: Color(0xFF26352B),
-            ),
-          ),
-          const SizedBox(height: 14),
-          _infoRow(Icons.location_on_outlined, location),
-          const SizedBox(height: 8),
-          _infoRow(Icons.calendar_month_rounded, date),
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: 8,
-            ),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.10),
-              borderRadius: BorderRadius.circular(30),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(_statusIcon(status), size: 17, color: color),
-                const SizedBox(width: 7),
+                const SizedBox(height: 14),
                 Text(
-                  status,
-                  style: TextStyle(
-                    color: color,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
+                  description,
+                  translate: false,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    height: 1.4,
+                    color: Color(0xFF26352B),
                   ),
+                ),
+                const SizedBox(height: 14),
+                _infoRow(Icons.location_on_outlined, location),
+                const SizedBox(height: 8),
+                _infoRow(Icons.calendar_month_rounded, date),
+                const SizedBox(height: 14),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: color.withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(30),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(_statusIcon(status), size: 17, color: color),
+                          const SizedBox(width: 7),
+                          Text(
+                            status,
+                            style: TextStyle(
+                              color: color,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          AppLanguage.instance.translate('प्रगती पहा'),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: green,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        const Icon(Icons.arrow_forward_ios_rounded, size: 12, color: green),
+                      ],
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }

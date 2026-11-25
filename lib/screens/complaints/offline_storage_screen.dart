@@ -1,4 +1,6 @@
 import '../../app_ui.dart';
+import '../../services/complaint_storage.dart';
+import 'auto_sync_screen.dart';
 
 class OfflineStorageScreen extends StatefulWidget {
   final String category;
@@ -28,17 +30,37 @@ class _OfflineStorageScreenState extends State<OfflineStorageScreen> {
 
     setState(() => _saving = true);
 
-    // Demo only: this does not write to a database.
-    await Future<void>.delayed(
-      const Duration(milliseconds: 700),
-    );
+    try {
+      await ComplaintStorage.saveComplaint(
+        category: widget.category,
+        location: widget.location,
+        description: widget.description,
+        synced: false,
+      );
 
-    if (!mounted) return;
+      if (!mounted) return;
 
-    setState(() {
-      _saving = false;
-      _saved = true;
-    });
+      setState(() {
+        _saving = false;
+        _saved = true;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('तक्रार फोनमध्ये सुरक्षितपणे जतन झाली!'),
+          backgroundColor: green,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('जतन करताना त्रुटी: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
   }
 
   @override
@@ -93,10 +115,8 @@ class _OfflineStorageScreenState extends State<OfflineStorageScreen> {
               const SizedBox(height: 10),
               Text(
                 _saved
-                    ? 'डेमो पूर्ण झाला. प्रत्यक्ष फोनमध्ये '
-                        'जतन करण्यासाठी database जोडणे आवश्यक आहे.'
-                    : 'तक्रारीची माहिती तपासा आणि ऑफलाइन '
-                        'जतन प्रक्रिया सुरू करा.',
+                    ? 'आपली तक्रार डिव्हाइसच्या सुरक्षित स्थानिक स्टोरेजमध्ये जतन केली आहे. इंटरनेट उपलब्ध झाल्यावर ती सर्व्हरवर सिंक करता येईल.'
+                    : 'तक्रारीची माहिती तपासा आणि ऑफलाइन जतन प्रक्रिया सुरू करा.',
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   fontSize: 15,
@@ -156,7 +176,7 @@ class _OfflineStorageScreenState extends State<OfflineStorageScreen> {
                         Expanded(
                           child: Text(
                             _saved
-                                ? 'डेमो: जतन प्रक्रिया पूर्ण'
+                                ? 'स्थानिक स्टोरेजमध्ये जतन सुरक्षित'
                                 : 'जतन करण्यासाठी तयार',
                             style: const TextStyle(
                               fontWeight: FontWeight.w600,
@@ -189,7 +209,7 @@ class _OfflineStorageScreenState extends State<OfflineStorageScreen> {
                     _saving
                         ? 'जतन करत आहे...'
                         : _saved
-                            ? 'डेमो पूर्ण'
+                            ? 'जतन यशस्वी'
                             : 'ऑफलाइन जतन करा',
                     style: const TextStyle(
                       fontSize: 16,
@@ -206,6 +226,41 @@ class _OfflineStorageScreenState extends State<OfflineStorageScreen> {
                   ),
                 ),
               ),
+              if (_saved) ...[
+                const SizedBox(height: 12),
+                SizedBox(
+                  height: 52,
+                  child: ElevatedButton.icon(
+                    onPressed: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => AutoSyncScreen(
+                            category: widget.category,
+                            location: widget.location,
+                            description: widget.description,
+                          ),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.cloud_sync_rounded),
+                    label: const Text(
+                      'आता सर्व्हरवर सिंक करा',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: darkGreen,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 14),
               OutlinedButton.icon(
                 onPressed: () => Navigator.pop(context),

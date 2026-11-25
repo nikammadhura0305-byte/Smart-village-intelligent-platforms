@@ -1,9 +1,4 @@
 from datetime import UTC, datetime, timedelta
-import os
-
-os.environ["DATABASE_URL"] = "sqlite:///./test_phase5.db"
-if os.path.exists("test_phase5.db"):
-    os.remove("test_phase5.db")
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -140,7 +135,13 @@ def test_verification_reopen_escalation_and_intelligence() -> None:
         submitted_fields = submitted_detail.json()
         assert submitted_fields["category"] == "Roads"
         assert submitted_fields["severity"] in {"Low", "Medium", "High", "Critical"}
-        assert submitted_fields["priority_level"] in {"Low", "Medium", "High", "Critical"}
+        assert submitted_fields["priority_level"] in {
+            "Low",
+            "Medium",
+            "High",
+            "Urgent",
+            "Critical",
+        }
         assert submitted_fields["assigned_department"] == "Public Works/Road Department"
         assert submitted_fields["status"] == "Pending"
         assert submitted_fields["assigned_at"] is None
@@ -152,7 +153,12 @@ def test_verification_reopen_escalation_and_intelligence() -> None:
             for item in submission_notifications.json()
         )
         assert all(
-            item["complaint_id"] != submitted_complaint_id
+            item["notification_type"] != "complaint_submitted"
+            for item in client.get("/notifications", headers=officer_headers).json()
+        )
+        assert any(
+            item["notification_type"] == "new_village_complaint"
+            and item["complaint_id"] == submitted_complaint_id
             for item in client.get("/notifications", headers=officer_headers).json()
         )
         assert client.get("/notifications").status_code == 401

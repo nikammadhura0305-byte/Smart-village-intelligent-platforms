@@ -67,3 +67,29 @@ key.properties
 **/*.pfx
 **/*.keystore
 **/*.jks
+
+# Smart Village backend private and generated files
+**/.env
+**/.env.*
+!**/.env.example
+**/*.db
+**/*.sqlite
+**/*.sqlite3
+**/uploads/
+**/.venv/
+**/__pycache__/
+**/.pytest_cache/
+**/*.backup.csv
+
+# Local VS Code settings
+.vscode/
+
+# Local integration test scripts and temporary results
+backend/check_imports.py
+backend/phase2_results.txt
+backend/run_phase2_direct.py
+backend/test_asgi_direct.py
+backend/test_routes_direct.py
+
+# Local backup files
+**/*.backup-*

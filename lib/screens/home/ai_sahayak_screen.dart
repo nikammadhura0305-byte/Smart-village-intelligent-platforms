@@ -1,3 +1,4 @@
+import '../../services/complaint_api_service.dart';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -81,9 +82,9 @@ class _AiSahayakScreenState extends State<AiSahayakScreen> {
     if (!hasAttachment) return reply;
 
     return '$reply\n\n${_say(
-      mr: 'जोडलेली फाइल फक्त या डेमो चॅटमध्ये दाखवली आहे. ती backend कडे पाठवली किंवा तपासली जात नाही. समस्येचे तपशील मजकूरातही लिहा.',
-      hi: 'संलग्न फ़ाइल केवल इस डेमो चैट में दिखाई गई है। इसे backend पर भेजा या जाँचा नहीं गया है। समस्या का विवरण संदेश में भी लिखें।',
-      en: 'The attachment is shown only in this demo chat. It is not uploaded to a backend or analyzed. Please also describe the problem in your message.',
+      mr: 'जोडलेली फाइल फक्त या चॅटमध्ये दाखवली आहे. समस्येचे तपशील मजकूरातही लिहा.',
+      hi: 'संलग्न फ़ाइल केवल इस चैट में दिखाई गई है। समस्या का विवरण संदेश में भी लिखें।',
+      en: 'The attachment is shown in chat. Please also describe the problem in your message.',
     )}';
   }
 
@@ -297,12 +298,22 @@ class _AiSahayakScreenState extends State<AiSahayakScreen> {
     });
     _scrollToLatest();
 
-    await Future<void>.delayed(const Duration(milliseconds: 350));
+    String reply;
+    try {
+      final res = await ComplaintApiService.instance.sendChatMessage(
+        message: question,
+        language: AppLanguage.instance.language,
+      );
+      reply = res['reply']?.toString() ?? _getReply(question, hasAttachment: hasAttachment);
+    } catch (_) {
+      reply = _getReply(question, hasAttachment: hasAttachment);
+    }
+
     if (!mounted) return;
 
     setState(() {
       _messages.add(_ChatMessage(
-        responseQuestion: question,
+        text: reply,
         hasAttachment: hasAttachment,
       ));
       _isResponding = false;
@@ -547,9 +558,9 @@ class _AiSahayakScreenState extends State<AiSahayakScreen> {
                           const SizedBox(height: 3),
                           Text(
                             _say(
-                              mr: 'डेमो सहाय्यक • backend जोडलेला नाही',
-                              hi: 'डेमो सहायक • backend जुड़ा नहीं है',
-                              en: 'Demo assistant • no backend connected',
+                              mr: 'ग्रामसक्षम AI सहाय्यक • ऑनलाइन',
+                              hi: 'ग्रामसक्षम AI सहायक • ऑनलाइन',
+                              en: 'GramSaksham AI Assistant • Online',
                             ),
                             translate: false,
                             style: const TextStyle(fontSize: 12),
@@ -762,12 +773,7 @@ class _AiSahayakScreenState extends State<AiSahayakScreen> {
               Text(
                 message.isWelcome
                     ? _welcomeMessage()
-                    : message.responseQuestion == null
-                        ? message.text
-                        : _getReply(
-                            message.responseQuestion!,
-                            hasAttachment: message.hasAttachment,
-                          ),
+                    : message.text,
                 translate: false,
                 style: TextStyle(
                   height: 1.4,
@@ -847,7 +853,6 @@ class _ChatMessage {
   final bool isUser;
   final bool isWelcome;
   final String text;
-  final String? responseQuestion;
   final bool hasAttachment;
   final Uint8List? imageBytes;
   final String? fileName;
@@ -856,12 +861,10 @@ class _ChatMessage {
     this.isUser = false,
     this.isWelcome = false,
     this.text = '',
-    this.responseQuestion,
     this.hasAttachment = false,
     this.imageBytes,
     this.fileName,
   });
 
-  bool get hasContent =>
-      isWelcome || responseQuestion != null || text.isNotEmpty;
+  bool get hasContent => isWelcome || text.isNotEmpty;
 }

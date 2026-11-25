@@ -75,6 +75,117 @@ POST /ai/analyze-complaint
 
 The response combines the replaceable classifier, transparent severity and priority rules, TF-IDF duplicate similarity, department mapping, and evidence validation. Computer-vision inference is explicitly pending.
 
+### Configurable severity scoring
+
+Severity uses four independently explained factors, each scored from 1 to 5:
+
+| Factor | Weight |
+| --- | ---: |
+| Public safety risk | 40% |
+| People affected | 25% |
+| Problem impact | 20% |
+| Complaint category risk | 15% |
+
+The score is `(safety * 40 + people * 25 + impact * 20 + category * 15) / 5`,
+with configurable weights that must total 100. Default levels are Low (0-24),
+Medium (25-49), High (50-74), and Critical (75-100).
+
+Affected-population ranges are: 1 person = 1; 2-10 = 2; 11-50 = 3;
+51-200 = 4; more than 200 = 5. The impact rules distinguish cosmetic or
+minor inconvenience (1-2), localized service damage (3), essential-service or
+main-route disruption (4), and village-wide essential-service failure (5).
+The public-safety scale is: 1 = explicitly no safety risk/cosmetic damage;
+2 = explicit minor hazard; 3 = localized health/structural concern; 4 =
+specific injury hazards such as dangerous road damage or an open manhole; 5 =
+immediate life-safety hazards such as sparking/exposed wires, contaminated
+drinking water, fire, collapse, or a gas leak. The impact scale is: 1 =
+cosmetic/no service interruption; 2 = temporary limited inconvenience; 3 =
+localized damage or service impairment; 4 = essential-service or main-route
+disruption; 5 = village-wide essential-service failure. Text scoring uses
+explicit evidence; a category mapping alone does not classify a complaint as
+Critical.
+
+If a factor is missing, invalid, or has no reliable evidence, it receives the
+documented neutral score of 3. The response records missing factors, marks
+whether the result is complete, and explains each score and weighted
+contribution. Because the specified formula maps four neutral 3s to 60/100,
+an entirely unassessed complaint is High until officers or citizens provide
+more reliable information; it is explicitly marked incomplete.
+For compatibility, a citizen complaint with no reported affected-person count
+still stores the legacy database value of 1, while severity scoring treats the
+count as missing and applies the neutral score.
+
+Weights, thresholds, and category risks can be set in `backend/.env` using
+JSON objects for the mappings:
+
+```dotenv
+SEVERITY_WEIGHTS={"public_safety_risk":40,"people_affected":25,"problem_impact":20,"category_risk":15}
+SEVERITY_THRESHOLD_LOW_MAX=24
+SEVERITY_THRESHOLD_MEDIUM_MAX=49
+SEVERITY_THRESHOLD_HIGH_MAX=74
+SEVERITY_CATEGORY_RISK_MAPPING={"Water":4,"Electricity":4,"Roads":3,"Medical":4,"Health":4,"Sanitation":3,"Drainage":3,"Waste":2,"Agriculture":2,"Documents":1,"Other":3}
+```
+
+Apply the additive severity migration to an existing database with
+`alembic upgrade head`. Existing analyses retain their severity labels and
+remain loadable; their new score/factor fields are null because those values
+were not recorded at the time. Officer corrections are stored as separate
+review records with the calculated value, previous and corrected levels,
+reason, officer, and timestamp. The officer complaint detail response exposes
+the current reviewed level and the complete review history.
+
+### Configurable priority scoring
+
+Priority is a separate, backend-authoritative score based on the complaint's
+effective severity (including an officer review), urgency evidence, and time
+waiting:
+
+`(severity * 50 + urgency * 25 + waiting_time * 25) / 5`
+
+Each factor is scored from 1 to 5. Severity maps Low/Medium/High/Critical to
+1/2/4/5. Urgency uses configurable safety/service-disruption phrases and
+affected-population thresholds; category alone does not raise priority. Waiting
+time is measured from the complaint's original creation timestamp. Default
+waiting thresholds are 24, 72, 168, and 336 hours. The default priority levels
+are Low (0-24), Medium (25-49), High (50-74), and Urgent (75-100).
+
+Missing or invalid factor inputs use the neutral score 3, are recorded in the
+result, and mark it incomplete. Each analysis stores factor scores,
+contributions, explanations, missing-factor names, algorithm version, and
+calculation time. Officer priority corrections are not supported; priority
+changes are recalculated from complaint facts and effective severity, with
+history retaining the prior and new level/score, source, actor (for officer
+actions), reason, and timestamp.
+
+The add-on migration `phase12_configurable_priority` adds nullable factor
+metadata and the `priority_history` table. Apply migrations with
+`alembic upgrade head` when deploying to an existing database; runtime code
+does not apply this migration to an existing database. Existing priority
+scores and labels remain available, with new factor metadata left null until
+recalculation. A configurable in-process task checks active complaints hourly
+by default and records changes caused by elapsed waiting time; disable it with
+`PRIORITY_RECALCULATION_ENABLED=false`.
+
+The officer complaint list/detail responses include the score, level,
+explanation, factors, completeness, and algorithm metadata. The paginated
+`GET /officer/complaints/{complaint_id}/priority-history` endpoint uses the
+same village access checks as complaint details. Settings can be overridden in
+`backend/.env`:
+
+```dotenv
+PRIORITY_WEIGHTS={"complaint_severity":50,"urgency":25,"waiting_time":25}
+PRIORITY_THRESHOLD_LOW_MAX=24
+PRIORITY_THRESHOLD_MEDIUM_MAX=49
+PRIORITY_THRESHOLD_HIGH_MAX=74
+PRIORITY_URGENCY_POPULATION_THRESHOLDS=[10,50,200]
+PRIORITY_WAITING_TIME_THRESHOLDS_HOURS=[24,72,168,336]
+PRIORITY_RECALCULATION_ENABLED=true
+PRIORITY_RECALCULATION_INTERVAL_SECONDS=3600
+```
+
+Urgency phrase rules are configurable with `PRIORITY_URGENCY_RULES` as a JSON
+object with score keys `"2"` through `"5"` and non-empty phrase lists.
+
 For a real model, collect consented complaints from multiple villages and languages, remove personal data, label category and severity with a documented annotation guide, measure inter-annotator agreement, maintain train/validation/test splits by village and time, and retrain only after evaluating macro F1, per-class precision/recall, confusion matrix, and duplicate-detection precision/recall.
 
 ## Phase 4 officer dashboard

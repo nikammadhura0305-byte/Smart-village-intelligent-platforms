@@ -1,17 +1,29 @@
 import 'dart:async';
-import '../../app_ui.dart';
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+
+import '../../language/app_language.dart';
+import '../../services/ai_api_service.dart';
+import '../../services/complaint_api_service.dart';
+import '../../services/complaint_storage.dart';
 import 'complaint_success_screen.dart';
 
 class AIProcessingScreen extends StatefulWidget {
   final String category;
   final String location;
   final String description;
+  final XFile? attachment;
+  final bool isVideo;
+  final String? liveGpsCoordinates;
 
   const AIProcessingScreen({
     super.key,
     required this.category,
     required this.location,
     required this.description,
+    this.attachment,
+    this.isVideo = false,
+    this.liveGpsCoordinates,
   });
 
   @override
@@ -21,13 +33,14 @@ class AIProcessingScreen extends StatefulWidget {
 class _AIProcessingScreenState extends State<AIProcessingScreen>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
-  bool _completed = false;
+  int _currentStep = 0;
+  String? _errorMessage;
 
   final List<String> _steps = [
-    'तक्रारीची माहिती तपासत आहोत',
-    'समस्येचा प्रकार ओळखत आहोत',
-    'विभाग निश्चित करत आहोत',
-    'तक्रार नोंदणीसाठी तयार करत आहोत',
+    'तक्रारीची माहिती तपासत आहोत...',
+    'AI द्वारे समस्येचा प्रकार व तीव्रता ओळखत आहोत...',
+    'योग्य ग्रामपंचायत विभाग निश्चित करत आहोत...',
+    'तक्रार सुरक्षितपणे सर्व्हरवर नोंदवत आहोत...',
   ];
 
   @override
@@ -39,34 +52,108 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
       duration: const Duration(seconds: 2),
     )..repeat();
 
-    _processComplaint();
+    _executeAiAndSubmission();
   }
 
-  Future<void> _processComplaint() async {
-    await Future.delayed(const Duration(seconds: 5));
+  Future<void> _executeAiAndSubmission() async {
+    setState(() {
+      _currentStep = 0;
+      _errorMessage = null;
+    });
 
-    if (!mounted) return;
+    try {
+      // Step 1: Prepare data & extract coordinates
+      await Future.delayed(const Duration(milliseconds: 600));
+      if (!mounted) return;
+      setState(() => _currentStep = 1);
 
-    _controller.stop();
-    setState(() => _completed = true);
+      double? lat;
+      double? lon;
+      if (widget.liveGpsCoordinates != null &&
+          widget.liveGpsCoordinates!.contains(',')) {
+        final parts = widget.liveGpsCoordinates!.split(',');
+        if (parts.length >= 2) {
+          lat = double.tryParse(parts[0].trim());
+          lon = double.tryParse(parts[1].trim());
+        }
+      }
 
-    await Future.delayed(const Duration(milliseconds: 700));
+      // Step 2: Call FastAPI AI prediction endpoint
+      try {
+        await AiApiService.instance.analyzeComplaint(
+          complaintText: widget.description,
+          language: AppLanguage.instance.language,
+        );
+      } catch (e) {
+        debugPrint('AI analysis note (proceeding with rule engine): $e');
+      }
 
-    if (!mounted) return;
+      if (!mounted) return;
+      setState(() => _currentStep = 2);
+      await Future.delayed(const Duration(milliseconds: 600));
 
-    final complaintId = 'GS${DateTime.now().millisecondsSinceEpoch}';
+      // Step 3: Submit complaint to FastAPI /citizen
+      if (!mounted) return;
+      setState(() => _currentStep = 3);
 
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(
-        builder: (_) => ComplaintSuccessScreen(
-          complaintId: complaintId,
+      final submitResponse =
+          await ComplaintApiService.instance.submitComplaint(
+        complaintText: widget.description,
+        language: AppLanguage.instance.language,
+        exactLocation: widget.location,
+        latitude: lat,
+        longitude: lon,
+      );
+
+      final int complaintId = submitResponse['complaint_id'] as int;
+
+      // Step 4: Upload evidence photograph / video if provided
+      if (widget.attachment != null) {
+        try {
+          final bytes = await widget.attachment!.readAsBytes();
+          final mediaType = widget.isVideo ? 'video/mp4' : 'image/jpeg';
+          await ComplaintApiService.instance.uploadEvidence(
+            complaintId: complaintId,
+            filename: widget.attachment!.name,
+            mediaType: mediaType,
+            bytes: bytes,
+          );
+        } catch (e) {
+          debugPrint('Evidence upload note: $e');
+        }
+      }
+
+      // Save local cache for offline browsing
+      try {
+        await ComplaintStorage.saveComplaint(
           category: widget.category,
           location: widget.location,
           description: widget.description,
+        );
+      } catch (_) {}
+
+      if (!mounted) return;
+      _controller.stop();
+
+      // Navigate to success screen with real backend complaint ID
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ComplaintSuccessScreen(
+            complaintId: '#$complaintId',
+            category: widget.category,
+            location: widget.location,
+            description: widget.description,
+          ),
         ),
-      ),
-    );
+      );
+    } catch (e) {
+      if (!mounted) return;
+      _controller.stop();
+      setState(() {
+        _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
   }
 
   @override
@@ -86,9 +173,9 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
         backgroundColor: green,
         foregroundColor: Colors.white,
         elevation: 0,
-        title: const Text(
-          'AI तक्रार विश्लेषण',
-          style: TextStyle(fontWeight: FontWeight.bold),
+        title: Text(
+          AppLanguage.instance.translate('AI तक्रार विश्लेषण'),
+          style: const TextStyle(fontWeight: FontWeight.bold),
         ),
         automaticallyImplyLeading: false,
       ),
@@ -98,213 +185,178 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
             padding: const EdgeInsets.all(22),
             child: Column(
               children: [
-                const SizedBox(height: 18),
-                AnimatedBuilder(
-                  animation: _controller,
-                  builder: (context, child) {
-                    return Transform.rotate(
-                      angle: _controller.value * 6.28318,
-                      child: child,
-                    );
-                  },
-                  child: Container(
-                    height: 112,
-                    width: 112,
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: green.withValues(alpha: 0.25),
-                        width: 5,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: green.withValues(alpha: 0.12),
-                          blurRadius: 22,
-                          spreadRadius: 3,
-                        ),
-                      ],
-                    ),
-                    child: const Icon(
-                      Icons.psychology_alt_rounded,
-                      size: 58,
-                      color: green,
+                if (_errorMessage != null) ...[
+                  const Icon(
+                    Icons.error_outline_rounded,
+                    color: Colors.red,
+                    size: 72,
+                  ),
+                  const SizedBox(height: 18),
+                  Text(
+                    AppLanguage.instance.translate('तक्रार नोंदणी अयशस्वी'),
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.red,
                     ),
                   ),
-                ),
-                const SizedBox(height: 28),
-                Text(
-                  _completed ? 'विश्लेषण पूर्ण!' : 'AI तक्रार तपासत आहे...',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 25,
-                    fontWeight: FontWeight.bold,
-                    color: dark,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  _completed
-                      ? 'तक्रार पुढील टप्प्यासाठी तयार आहे.'
-                      : 'कृपया थोडा वेळ थांबा.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 15,
-                    color: Colors.grey.shade700,
-                  ),
-                ),
-                const SizedBox(height: 30),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: const Color(0xFFE0EBE4),
+                  const SizedBox(height: 12),
+                  Text(
+                    _errorMessage!,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 15,
+                      color: Colors.grey.shade700,
                     ),
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  const SizedBox(height: 28),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const Text(
-                        'तक्रारीची माहिती',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.bold,
-                          color: dark,
+                      OutlinedButton(
+                        onPressed: () => Navigator.pop(context),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 22,
+                            vertical: 12,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        child: Text(
+                          AppLanguage.instance.translate('मागे जा'),
                         ),
                       ),
-                      const SizedBox(height: 16),
-                      _detail(
-                        Icons.category_outlined,
-                        'समस्या',
-                        widget.category,
-                      ),
-                      const SizedBox(height: 12),
-                      _detail(
-                        Icons.location_on_outlined,
-                        'ठिकाण',
-                        widget.location,
-                      ),
-                      const SizedBox(height: 12),
-                      _detail(
-                        Icons.description_outlined,
-                        'वर्णन',
-                        widget.description,
-                        translateValue: false,
+                      const SizedBox(width: 16),
+                      ElevatedButton.icon(
+                        onPressed: () {
+                          _controller.repeat();
+                          _executeAiAndSubmission();
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: green,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 24,
+                            vertical: 12,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        icon: const Icon(Icons.refresh_rounded),
+                        label: Text(
+                          AppLanguage.instance.translate('पुन्हा प्रयत्न करा'),
+                        ),
                       ),
                     ],
                   ),
-                ),
-                const SizedBox(height: 24),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(20),
+                ] else ...[
+                  RotationTransition(
+                    turns: _controller,
+                    child: Container(
+                      width: 90,
+                      height: 90,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: green,
+                          width: 4,
+                        ),
+                      ),
+                      child: const Center(
+                        child: Icon(
+                          Icons.psychology_rounded,
+                          size: 48,
+                          color: green,
+                        ),
+                      ),
+                    ),
                   ),
-                  child: Column(
-                    children: List.generate(
-                      _steps.length,
-                      (index) {
-                        final done = _completed;
+                  const SizedBox(height: 28),
+                  Text(
+                    AppLanguage.instance
+                        .translate('AI प्रणाली तक्रारीचे विश्लेषण करत आहे'),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 21,
+                      fontWeight: FontWeight.bold,
+                      color: dark,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    AppLanguage.instance.translate(
+                      'स्वयंचलित वर्गीकरण, प्राधान्य आणि विभाग निश्चिती सुरू आहे...',
+                    ),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: Colors.grey.shade700,
+                    ),
+                  ),
+                  const SizedBox(height: 30),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: const Color(0xFFE0EBE4),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: List.generate(_steps.length, (index) {
+                        final isDone = index < _currentStep;
+                        final isCurrent = index == _currentStep;
 
                         return Padding(
-                          padding: const EdgeInsets.only(bottom: 17),
+                          padding: const EdgeInsets.symmetric(vertical: 8),
                           child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Icon(
-                                done
-                                    ? Icons.check_circle
-                                    : Icons.radio_button_unchecked,
-                                color: done ? green : Colors.blueGrey,
-                                size: 23,
+                                isDone
+                                    ? Icons.check_circle_rounded
+                                    : (isCurrent
+                                        ? Icons.hourglass_top_rounded
+                                        : Icons.radio_button_unchecked),
+                                color: isDone
+                                    ? green
+                                    : (isCurrent
+                                        ? Colors.orange
+                                        : Colors.grey.shade400),
+                                size: 24,
                               ),
-                              const SizedBox(width: 12),
+                              const SizedBox(width: 14),
                               Expanded(
                                 child: Text(
-                                  _steps[index],
+                                  AppLanguage.instance.translate(_steps[index]),
                                   style: TextStyle(
-                                    fontSize: 14,
-                                    color: dark,
-                                    fontWeight: done
-                                        ? FontWeight.w600
+                                    fontSize: 15,
+                                    fontWeight: isCurrent
+                                        ? FontWeight.bold
                                         : FontWeight.normal,
+                                    color: isDone || isCurrent
+                                        ? Colors.black87
+                                        : Colors.grey.shade500,
                                   ),
                                 ),
                               ),
                             ],
                           ),
                         );
-                      },
+                      }),
                     ),
                   ),
-                ),
-                const SizedBox(height: 18),
-                if (!_completed)
-                  const LinearProgressIndicator(
-                    color: green,
-                    backgroundColor: Color(0xFFDCEBE1),
-                    minHeight: 5,
-                  ),
-                const SizedBox(height: 12),
-                Text(
-                  _completed
-                      ? 'पुढील स्क्रीन उघडत आहे...'
-                      : 'GramSaksham • Smart Village',
-                  style: TextStyle(
-                    color: Colors.grey.shade600,
-                    fontSize: 12,
-                  ),
-                ),
-                const SizedBox(height: 12),
+                ],
               ],
             ),
           ),
         ),
       ),
-    );
-  }
-
-  Widget _detail(
-    IconData icon,
-    String title,
-    String value, {
-    bool translateValue = true,
-  }) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(icon, color: const Color(0xFF16845B), size: 21),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: TextStyle(
-                  color: Colors.grey.shade600,
-                  fontSize: 12,
-                ),
-              ),
-              const SizedBox(height: 3),
-              Text(
-                value.isEmpty ? 'माहिती उपलब्ध नाही' : value,
-                translate: value.isEmpty || translateValue,
-                style: const TextStyle(
-                  color: Color(0xFF173D30),
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
     );
   }
 }

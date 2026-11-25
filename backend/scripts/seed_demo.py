@@ -204,7 +204,6 @@ def main() -> None:
                     language=complaint.language,
                     complaint_id=complaint.id,
                     affected_people=complaint.affected_people,
-                    location_importance=complaint.location_importance,
                 )
             except ClassifierUnavailable:
                 db.rollback()

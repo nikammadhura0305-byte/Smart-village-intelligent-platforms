@@ -1,5 +1,6 @@
 import '../../app_ui.dart';
 import '../../language/app_language.dart';
+import '../../services/complaint_api_service.dart';
 
 class VerificationScreen extends StatefulWidget {
   final String complaintId;
@@ -22,6 +23,7 @@ class _VerificationScreenState extends State<VerificationScreen> {
 
   String _result = 'Pending Verification';
   final _remarksController = TextEditingController();
+  bool _isSubmitting = false;
 
   @override
   void dispose() {
@@ -29,7 +31,7 @@ class _VerificationScreenState extends State<VerificationScreen> {
     super.dispose();
   }
 
-  void _verifyComplaint() {
+  Future<void> _verifyComplaint() async {
     if (_result == 'Pending Verification') {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -39,28 +41,74 @@ class _VerificationScreenState extends State<VerificationScreen> {
       return;
     }
 
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        icon: Icon(
-          _result == 'Verified' ? Icons.verified : Icons.warning_amber_rounded,
-          color: _result == 'Verified' ? Colors.green : Colors.orange,
-          size: 48,
+    final int complaintId = int.tryParse(widget.complaintId) ??
+        int.tryParse(
+          RegExp(r'\d+').firstMatch(widget.complaintId)?.group(0) ?? '',
+        ) ??
+        0;
+
+    if (complaintId <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Invalid complaint ID: ${widget.complaintId}'),
         ),
-        title: const Text('Verification Recorded'),
-        content: Text(
-          'Complaint: ${widget.complaintId}\n'
-          'Result: $_result\n\n'
-          'Demo mode: this result has not been saved to a database.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('OK'),
+      );
+      return;
+    }
+
+    final bool isSolved = _result == 'Verified';
+    final String remarks = _remarksController.text.trim();
+    final String reason = remarks.isNotEmpty
+        ? remarks
+        : (isSolved ? 'Work completed satisfactorily' : _result);
+
+    setState(() => _isSubmitting = true);
+
+    try {
+      await ComplaintApiService.instance.submitVerification(
+        complaintId: complaintId,
+        solved: isSolved,
+        reason: reason,
+      );
+
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          icon: Icon(
+            isSolved ? Icons.verified : Icons.warning_amber_rounded,
+            color: isSolved ? Colors.green : Colors.orange,
+            size: 48,
           ),
-        ],
-      ),
-    );
+          title: Text(isSolved ? 'Resolution Verified' : 'Reopened for Rework'),
+          content: Text(
+            'Complaint: ${widget.complaintId}\n'
+            'Status: ${isSolved ? "Closed" : "Reopened"}\n\n'
+            'Verification response recorded successfully.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext);
+                Navigator.pop(context, true);
+              },
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Verification failed: $e'),
+          backgroundColor: Colors.red.shade700,
+        ),
+      );
+    }
   }
 
   @override
@@ -108,8 +156,7 @@ class _VerificationScreenState extends State<VerificationScreen> {
                         ),
                         SizedBox(height: 8),
                         Text(
-                          'Review the reported work and record '
-                          'the verification result.',
+                          'Review the reported work and record the verification result.',
                           style: TextStyle(
                             color: Colors.white70,
                             fontSize: 14,
@@ -193,8 +240,8 @@ class _VerificationScreenState extends State<VerificationScreen> {
                       hintText: AppLanguage.instance.translate(
                         'Enter observations or feedback...',
                       ),
-                      prefixIcon: Icon(Icons.notes_outlined),
-                      border: OutlineInputBorder(),
+                      prefixIcon: const Icon(Icons.notes_outlined),
+                      border: const OutlineInputBorder(),
                       filled: true,
                       fillColor: Colors.white,
                       alignLabelWithHint: true,
@@ -204,11 +251,22 @@ class _VerificationScreenState extends State<VerificationScreen> {
                   SizedBox(
                     height: 54,
                     child: ElevatedButton.icon(
-                      onPressed: _verifyComplaint,
-                      icon: const Icon(Icons.verified_outlined),
-                      label: const Text(
-                        'Submit Verification',
-                        style: TextStyle(
+                      onPressed: _isSubmitting ? null : _verifyComplaint,
+                      icon: _isSubmitting
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(Icons.verified_outlined),
+                      label: Text(
+                        _isSubmitting
+                            ? 'Submitting Verification...'
+                            : 'Submit Verification',
+                        style: const TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
                         ),
@@ -224,7 +282,7 @@ class _VerificationScreenState extends State<VerificationScreen> {
                   ),
                   const SizedBox(height: 12),
                   const Text(
-                    'Demo mode: verification is not stored permanently.',
+                    'Your verification response is recorded directly into the platform.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: Colors.grey, fontSize: 12),
                   ),
@@ -298,11 +356,13 @@ class _VerificationScreenState extends State<VerificationScreen> {
         value: title,
         groupValue: _result,
         activeColor: color,
-        onChanged: (value) {
-          if (value != null) {
-            setState(() => _result = value);
-          }
-        },
+        onChanged: _isSubmitting
+            ? null
+            : (value) {
+                if (value != null) {
+                  setState(() => _result = value);
+                }
+              },
         secondary: Icon(icon, color: color),
         title: Text(
           title,

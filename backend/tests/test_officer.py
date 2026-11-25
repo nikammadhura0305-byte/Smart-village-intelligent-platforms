@@ -1,12 +1,8 @@
+import json
 import os
-from datetime import datetime
-
+from datetime import UTC, datetime, timedelta
 import sys
 from pathlib import Path
-
-os.environ.setdefault("DATABASE_URL", "sqlite:///./test_officer.db")
-if os.environ["DATABASE_URL"].endswith("test_officer.db") and os.path.exists("test_officer.db"):
-    os.remove("test_officer.db")
 
 backend_dir = str(Path(__file__).resolve().parents[1])
 if backend_dir not in sys.path:
@@ -18,7 +14,8 @@ from fastapi.testclient import TestClient
 from app.core.security import hash_password
 from app.db.session import SessionLocal
 from app.main import app
-from app.models import AIAnalysis, Complaint, User, Village
+from app.models import AIAnalysis, Complaint, PriorityHistory, SeverityReview, User, Village
+from app.services.priority import run_priority_recalculation_cycle
 
 
 def seed_officer_data(email_suffix: str = "") -> tuple[int, int]:
@@ -118,6 +115,20 @@ def test_officer_management_and_role_restriction() -> None:
         assert dashboard.json()["pending_complaints"] == 1
         assert dashboard.json()["in_progress_complaints"] == 1
         assert dashboard.json()["resolved_complaints"] == 0
+        assert dashboard.json()["high_severity_complaints"] >= 0
+        assert dashboard.json()["high_priority_complaints"] >= 0
+        assert dashboard.json()["emergency_complaints"] >= 0
+        assert dashboard.json()["pending_assignments"] >= 0
+        assert isinstance(dashboard.json()["complaints_by_category"], dict)
+        assert isinstance(dashboard.json()["monthly_complaints"], dict)
+        assert isinstance(dashboard.json()["resolution_statistics"], dict)
+        assert isinstance(dashboard.json()["recent_complaints"], list)
+        assert isinstance(dashboard.json()["urgent_complaints"], list)
+        assert isinstance(dashboard.json()["recent_activities"], list)
+
+        overview = client.get("/officer/overview", headers=officer_headers)
+        assert overview.status_code == 200
+        assert overview.json() == dashboard.json()
         assert dashboard.json()["high_priority_complaints"] >= 1
         with SessionLocal() as db:
             other_village = Village(name="Other Village", district="Nashik")
@@ -364,7 +375,7 @@ def test_karvir_village_and_taluka_scope_filters_dashboard_data() -> None:
         headers = login(client, "officer-karvir-scope@test.example", "officer-password")
         village_options = client.get("/officer/villages", headers=headers)
         assert village_options.status_code == 200
-        adur = next(village for village in village_options.json() if village["name"] == "Adur")
+        adur = next(village for village in village_options.json() if village["name"] == "Adur" and village.get("taluka") == "Karvir")
         assert adur == {
             "id": karvir_village_id,
             "name": "Adur",
@@ -486,13 +497,22 @@ def test_citizen_submission_appears_in_officer_complaint_queue() -> None:
             json={
                 "complaint_text": "The village road near the school is damaged",
                 "language": "english",
-                "affected_people": 12,
                 "area": "School Ward",
             },
         )
 
         assert submitted.status_code == 201
         complaint_id = submitted.json()["complaint_id"]
+        with SessionLocal() as db:
+            complaint = db.get(Complaint, complaint_id)
+            analysis = db.query(AIAnalysis).filter_by(complaint_id=complaint_id).one()
+            assert complaint is not None
+            assert complaint.affected_people == 1
+            persisted_factors = json.loads(analysis.severity_factor_scores_json)
+            assert persisted_factors["scores"]["people_affected"] == 3
+            assert "people_affected" in json.loads(
+                analysis.severity_missing_factors_json
+            )
         officer_queue = client.get("/officer/complaints", headers=officer_headers)
 
         assert officer_queue.status_code == 200
@@ -510,7 +530,20 @@ def test_work_order_workflow_and_ai_override() -> None:
         assert complaints_res.status_code == 200
         complaints = complaints_res.json()
         assert len(complaints) > 0
-        cid = complaints[0]["id"]
+        road_complaint = next(item for item in complaints if item["category"] == "Roads")
+        cid = road_complaint["id"]
+        assert road_complaint["severity_explanation"] == "School access is affected."
+        assert road_complaint["calculated_severity"] == road_complaint["severity"]
+        assert road_complaint["severity_reviewed"] is False
+
+        legacy_detail = client.get(
+            f"/officer/complaints/{cid}",
+            headers=officer_headers,
+        )
+        assert legacy_detail.status_code == 200
+        assert legacy_detail.json()["calculated_severity"] == legacy_detail.json()["severity"]
+        assert legacy_detail.json()["severity_score"] is None
+        assert legacy_detail.json()["severity_review_history"] == []
 
         # Accept Work Order
         accept_res = client.post(
@@ -551,8 +584,106 @@ def test_work_order_workflow_and_ai_override() -> None:
         override_detail = override_res.json()
         assert override_detail["category"] == "Roads"
         assert override_detail["severity"] == "Critical"
+        assert override_detail["calculated_severity"] == "High"
+        assert override_detail["severity_reviewed"] is True
+        assert override_detail["severity_review_reason"] == (
+            "Direct visual inspection revealed major road cave-in."
+        )
+        review_entry = override_detail["severity_review_history"][0]
+        assert review_entry["calculated_severity"] == "High"
+        assert review_entry["previous_severity"] == "High"
+        assert review_entry["corrected_severity"] == "Critical"
+        assert review_entry["reason"] == (
+            "Direct visual inspection revealed major road cave-in."
+        )
+        assert review_entry["officer_id"] == officer_id
+        assert review_entry["officer_name"] == "Village Officer"
+        assert review_entry["created_at"]
         assert "AI Override" in override_detail["action_notes"]
 
+        critical_queue = client.get(
+            "/officer/complaints",
+            headers=officer_headers,
+            params={"severity": "Critical"},
+        )
+        assert critical_queue.status_code == 200
+        critical_summary = next(
+            item for item in critical_queue.json() if item["id"] == cid
+        )
+        assert critical_summary["severity_reviewed"] is True
+        assert critical_summary["severity_review_reason"] == (
+            "Direct visual inspection revealed major road cave-in."
+        )
+        assert critical_summary["severity_explanation"] == "School access is affected."
+
+        second_review = client.post(
+            f"/officer/complaints/{cid}/ai-override",
+            headers=officer_headers,
+            json={
+                "corrected_severity": "Medium",
+                "override_reason": "Follow-up inspection reduced the risk.",
+            },
+        )
+        assert second_review.status_code == 200
+        assert second_review.json()["severity"] == "Medium"
+        assert second_review.json()["calculated_severity"] == "High"
+        assert len(second_review.json()["severity_review_history"]) == 2
+        assert (
+            second_review.json()["severity_review_history"][1]["previous_severity"]
+            == "Critical"
+        )
+
+        with SessionLocal() as db:
+            analysis = db.query(AIAnalysis).filter_by(complaint_id=cid).one()
+            reviews = (
+                db.query(SeverityReview)
+                .filter_by(complaint_id=cid)
+                .order_by(SeverityReview.id)
+                .all()
+            )
+            assert analysis.severity == "High"
+            assert len(reviews) == 2
+            assert reviews[0].calculated_severity == "High"
+            assert reviews[0].previous_severity == "High"
+            assert reviews[0].corrected_severity == "Critical"
+            assert reviews[0].officer_id == officer_id
+            assert reviews[1].previous_severity == "Critical"
+            assert reviews[1].corrected_severity == "Medium"
+
+
+def test_officer_severity_review_requires_valid_level_and_reason() -> None:
+    with TestClient(app) as client:
+        seed_officer_data(email_suffix="_review_validation")
+        officer_headers = login(
+            client,
+            "officer_review_validation@test.example",
+            "officer-password",
+        )
+        complaint_response = client.get(
+            "/officer/complaints",
+            headers=officer_headers,
+        )
+        complaint_id = complaint_response.json()[0]["id"]
+
+        invalid_level = client.post(
+            f"/officer/complaints/{complaint_id}/ai-override",
+            headers=officer_headers,
+            json={
+                "corrected_severity": "Extreme",
+                "override_reason": "Inspection",
+            },
+        )
+        blank_reason = client.post(
+            f"/officer/complaints/{complaint_id}/ai-override",
+            headers=officer_headers,
+            json={
+                "corrected_severity": "Critical",
+                "override_reason": "   ",
+            },
+        )
+
+    assert invalid_level.status_code == 422
+    assert blank_reason.status_code == 422
 
 def test_digital_twin_assets_and_csv_exports() -> None:
     with TestClient(app) as client:
@@ -691,3 +822,149 @@ def test_complaint_location_and_details() -> None:
             assert -180 <= detail_data["longitude"] <= 180
             assert detail_data["has_coordinates"] is True
             assert detail_data["is_valid_coordinate"] is True
+
+
+def test_priority_metadata_history_and_village_scope() -> None:
+    with TestClient(app) as client:
+        officer_id, _ = seed_officer_data(email_suffix="_priority")
+        officer_headers = login(
+            client,
+            "officer_priority@test.example",
+            "officer-password",
+        )
+        with SessionLocal() as db:
+            officer = db.get(User, officer_id)
+            assert officer is not None
+            complaint_id = db.scalar(
+                select(Complaint.id)
+                .where(Complaint.village_id == officer.village_id)
+                .order_by(Complaint.id)
+                .limit(1)
+            )
+            target_complaint = db.get(Complaint, complaint_id)
+            assert target_complaint is not None
+            target_complaint.text = "Road damage near the school"
+            other_village = Village(name="Priority Scope Village", district="Nashik")
+            db.add(other_village)
+            db.flush()
+            outside_complaint = Complaint(
+                text="An outside village service complaint",
+                language="english",
+                village_id=other_village.id,
+                status="Pending",
+            )
+            db.add(outside_complaint)
+            db.commit()
+            outside_complaint_id = outside_complaint.id
+
+        assert complaint_id is not None
+        initial = client.get(
+            f"/officer/complaints/{complaint_id}",
+            headers=officer_headers,
+        )
+        assert initial.status_code == 200
+        assert initial.json()["priority_score"] == 72
+        assert initial.json()["priority_factor_scores"] is None
+
+        override = client.post(
+            f"/officer/complaints/{complaint_id}/ai-override",
+            headers=officer_headers,
+            json={
+                "corrected_severity": "Critical",
+                "override_reason": "Field inspection confirmed a serious road hazard.",
+            },
+        )
+        assert override.status_code == 200
+        assert override.json()["priority_factor_scores"] == {
+            "complaint_severity": 5,
+            "urgency": 3,
+            "waiting_time": 1,
+        }
+        assert override.json()["priority_complete"] is True
+        assert "Priority" in override.json()["priority_explanation"]
+
+        history = client.get(
+            f"/officer/complaints/{complaint_id}/priority-history?limit=1",
+            headers=officer_headers,
+        )
+        assert history.status_code == 200
+        assert len(history.json()) == 1
+        assert history.json()[0]["change_source"] == "manual_action"
+        assert history.json()[0]["actor_id"] == officer_id
+
+        blocked_history = client.get(
+            f"/officer/complaints/{outside_complaint_id}/priority-history",
+            headers=officer_headers,
+        )
+        assert blocked_history.status_code == 403
+
+
+def test_time_recalculation_updates_priority_history() -> None:
+    with TestClient(app):
+        _, _ = seed_officer_data(email_suffix="_priority_time")
+        with SessionLocal() as db:
+            complaint = db.scalar(
+                select(Complaint)
+                .where(Complaint.text == "The road near the school is damaged")
+                .order_by(Complaint.id.desc())
+                .limit(1)
+            )
+            assert complaint is not None
+            complaint.text = "Sparking exposed live wire near the school"
+            complaint.created_at = datetime.now(UTC) - timedelta(days=20)
+            analysis = db.scalar(
+                select(AIAnalysis)
+                .where(AIAnalysis.complaint_id == complaint.id)
+                .order_by(AIAnalysis.id)
+                .limit(1)
+            )
+            assert analysis is not None
+            analysis.severity = "Critical"
+            analysis.priority_score = 20
+            analysis.priority_level = "Low"
+            resolved_complaint = Complaint(
+                text="Resolved complaint should not be re-escalated",
+                language="english",
+                village_id=complaint.village_id,
+                status="Resolved",
+                created_at=datetime.now(UTC) - timedelta(days=20),
+            )
+            db.add(resolved_complaint)
+            db.flush()
+            resolved_analysis = AIAnalysis(
+                complaint_id=resolved_complaint.id,
+                category="Roads",
+                confidence=0.8,
+                severity="High",
+                severity_explanation="Previously evaluated.",
+                priority_score=20,
+                priority_level="Low",
+                priority_explanation="Legacy priority.",
+                possible_duplicate=False,
+                recommended_department="Public Works/Road Department",
+            )
+            db.add(resolved_analysis)
+            db.commit()
+            complaint_id = complaint.id
+            resolved_analysis_id = resolved_analysis.id
+
+        changed_count = run_priority_recalculation_cycle(now=datetime.now(UTC))
+        assert changed_count >= 1
+        with SessionLocal() as db:
+            analysis = db.scalar(
+                select(AIAnalysis).where(AIAnalysis.complaint_id == complaint_id)
+            )
+            assert analysis is not None
+            assert analysis.priority_level == "Urgent"
+            assert analysis.priority_waiting_time_factor == 5
+            history = db.scalar(
+                select(PriorityHistory)
+                .where(PriorityHistory.complaint_id == complaint_id)
+                .order_by(PriorityHistory.id.desc())
+                .limit(1)
+            )
+            assert history is not None
+            assert history.change_source == "time_based_escalation"
+            resolved_analysis = db.get(AIAnalysis, resolved_analysis_id)
+            assert resolved_analysis is not None
+            assert resolved_analysis.priority_score == 20

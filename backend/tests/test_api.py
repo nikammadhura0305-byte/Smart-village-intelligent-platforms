@@ -1,16 +1,19 @@
-import os
-
-os.environ["DATABASE_URL"] = "sqlite:///./test_smart_village.db"
-if os.path.exists("test_smart_village.db"):
-    os.remove("test_smart_village.db")
+import pytest
 
 from fastapi.testclient import TestClient
 
+from app.core.config import settings
 from app.core.security import hash_password
+from app.db.init_db import init_db
 from app.db.session import SessionLocal
 from app.main import app
 from app.models import User, Village
 from app.schemas.phase5 import ComplaintCreateRequest
+
+
+@pytest.fixture(scope="module", autouse=True)
+def setup_database():
+    init_db()
 
 
 def test_health_check() -> None:
@@ -60,7 +63,10 @@ def test_register_and_login() -> None:
     email = "test@example.com"
     with TestClient(app) as client:
         with SessionLocal() as db:
-            db.add(Village(name="Demo Village", district="Pune"))
+            for u in db.query(User).filter(User.email.in_([email, "second-test@example.com"]) | User.phone_number.in_(["9876543210", "9876543211"])).all():
+                db.delete(u)
+            if not db.query(Village).filter(Village.name == "Demo Village", Village.district == "Pune").first():
+                db.add(Village(name="Demo Village", district="Pune"))
             db.commit()
 
         register_response = client.post(
@@ -68,6 +74,7 @@ def test_register_and_login() -> None:
             json={
                 "full_name": "Test Villager",
                 "email": email,
+                "phone_number": "9876543210",
                 "password": "strong-password",
                 "village": {"name": "Demo Village", "district": "Pune"},
             },
@@ -75,12 +82,14 @@ def test_register_and_login() -> None:
         assert register_response.status_code == 201
         assert register_response.json()["token_type"] == "bearer"
         assert register_response.json()["user"]["role"] == "villager"
+        assert register_response.json()["user"]["phone_number"] == "9876543210"
 
         second_register_response = client.post(
             "/api/v1/auth/register",
             json={
                 "full_name": "Second Test Villager",
                 "email": "second-test@example.com",
+                "phone_number": "9876543211",
                 "password": "strong-password",
                 "village": {"name": " demo village ", "district": "pUNE"},
             },
@@ -96,6 +105,7 @@ def test_register_and_login() -> None:
             json={
                 "full_name": "Villager with Typo",
                 "email": "unknown-village@example.com",
+                "phone_number": "9876543212",
                 "password": "strong-password",
                 "village": {"name": "Demo Villag", "district": "Pune"},
             },
@@ -121,7 +131,8 @@ def test_register_and_login() -> None:
         assert unauthorized_response.status_code == 401
 
 
-def test_officer_registration_requires_admin_approval() -> None:
+def test_officer_registration_requires_admin_approval(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "environment", "production")
     with TestClient(app) as client:
         with SessionLocal() as db:
             village = Village(name="Officer Signup Village", district="Satara")
@@ -153,6 +164,7 @@ def test_officer_registration_requires_admin_approval() -> None:
             json={
                 "full_name": "New Officer",
                 "email": "new-officer@example.com",
+                "phone_number": "9876543213",
                 "password": "officer-password",
                 "village_id": village_id,
             },

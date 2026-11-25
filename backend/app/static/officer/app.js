@@ -169,7 +169,7 @@ function translateCategory(cat) {
 
 function translateSeverity(sev) {
   if (!sev) return '—';
-  const map = { 'Low': 'sevLow', 'Medium': 'sevMedium', 'High': 'sevHigh', 'Critical': 'sevCritical' };
+  const map = { 'Low': 'sevLow', 'Medium': 'sevMedium', 'High': 'sevHigh', 'Critical': 'sevCritical', 'Urgent': 'priorityUrgent' };
   return map[sev] ? t(map[sev], sev) : sev;
 }
 
@@ -490,7 +490,7 @@ function logout() {
 function badge(value, type = 'status') {
   if (!value) return '<span class="badge">—</span>';
   let label = value;
-  if (type === 'severity' || ['Low', 'Medium', 'High', 'Critical'].includes(value)) {
+  if (type === 'severity' || type === 'priority' || ['Low', 'Medium', 'High', 'Critical', 'Urgent'].includes(value)) {
     label = translateSeverity(value);
   } else if (type === 'status' || ['Pending', 'Assigned', 'In Progress', 'Resolved', 'Closed', 'Reopened', 'Escalated'].includes(value)) {
     label = translateStatus(value);
@@ -791,7 +791,7 @@ function renderInsights(data) {
   }
 
   const focus = Object.entries(data.priority_counts || {})
-    .filter(([key]) => key === 'Critical' || key === 'High');
+    .filter(([key]) => key === 'Urgent' || key === 'Critical' || key === 'High');
 
   const focusList = $('focus-list');
   if (focusList) {
@@ -2126,6 +2126,16 @@ async function handleRejectComplaint() {
 async function openDetail(id) {
   try {
     const item = await api(scopedPath(`/officer/complaints/${id}`));
+    let priorityHistory = [];
+    let priorityHistoryError = '';
+    try {
+      priorityHistory = await api(
+        scopedPath(`/officer/complaints/${id}/priority-history?limit=20`)
+      );
+    } catch (error) {
+      console.error('Unable to load priority history:', error);
+      priorityHistoryError = error instanceof Error ? error.message : String(error);
+    }
 
     state.selectedComplaintId = id;
     state.selectedComplaint = item;
@@ -2151,6 +2161,31 @@ async function openDetail(id) {
     const coordsDisplayHtml = hasValidCoords
       ? `<span class="coord-badge valid">📍 ${lat.toFixed(5)}, ${lon.toFixed(5)} · ${escapeHtml(t('validGps', 'Verified GPS'))}</span>`
       : `<span class="coord-badge invalid">⚠ ${escapeHtml(t('locationUnavailable', 'Location unavailable'))}</span><br><small class="muted" style="margin-top:4px; display:inline-block;">${escapeHtml(t('noCoordinatesRecorded', 'No GPS coordinates recorded'))}</small>`;
+
+    const priorityFactorLabels = {
+      complaint_severity: t('priorityComplaintSeverity', 'Complaint severity'),
+      urgency: t('priorityUrgency', 'Urgency'),
+      waiting_time: t('priorityWaitingTime', 'Waiting time')
+    };
+    const priorityFactors = item.priority_factor_scores && typeof item.priority_factor_scores === 'object'
+      ? Object.entries(item.priority_factor_scores)
+      : [];
+    const priorityFactorsHtml = priorityFactors.length
+      ? `<ul>${priorityFactors.map(([key, score]) => {
+          const contribution = item.priority_factor_contributions?.[key];
+          const explanation = item.priority_factor_explanations?.[key];
+          return `<li><strong>${escapeHtml(priorityFactorLabels[key] || key)}:</strong> ${Number(score)}/5${contribution != null ? ` · ${Number(contribution).toFixed(2)} points` : ''}${explanation ? `<br><small class="muted">${escapeHtml(String(explanation))}</small>` : ''}</li>`;
+        }).join('')}</ul>`
+      : '';
+    const priorityHistoryHtml = Array.isArray(priorityHistory) && priorityHistory.length
+      ? priorityHistory.map((entry) => `
+          <div class="focus-item">
+            <span>${escapeHtml(entry.previous_priority || '—')} → ${escapeHtml(entry.new_priority)} · ${Number(entry.new_score).toFixed(2)}/100</span>
+            <small class="muted">${escapeHtml(entry.reason || '')}</small>
+            <small class="muted">${escapeHtml(entry.actor_name || t('systemActor', 'System'))} · ${entry.created_at ? new Date(entry.created_at).toLocaleString() : '—'}</small>
+          </div>
+        `).join('')
+      : `<p class="muted">${escapeHtml(priorityHistoryError || t('priorityNoHistory', 'No priority history recorded.'))}</p>`;
 
     let evidenceCardHtml = '';
     const rawUrl = (item.evidence_url || '').trim();
@@ -2262,6 +2297,16 @@ async function openDetail(id) {
         <div class="detail-item">
           <span>${escapeHtml(t('priorityLabel', 'Priority'))}</span>
           <strong>${item.priority_score ?? '—'} · ${escapeHtml(translateSeverity(item.priority_level))}</strong>
+        </div>
+        <div class="detail-item detail-wide">
+          <span>${escapeHtml(t('priorityAssessment', 'Priority assessment'))}</span>
+          <strong>${escapeHtml(item.priority_explanation || t('notAvailable', 'Not available'))}</strong>
+          ${priorityFactorsHtml}
+          ${item.priority_complete === false ? `<small class="muted">${escapeHtml(t('neutralDefaultsUsed', 'Some inputs were missing; neutral defaults were used.'))}</small>` : ''}
+        </div>
+        <div class="detail-item detail-wide">
+          <span>${escapeHtml(t('priorityHistory', 'Priority history'))}</span>
+          ${priorityHistoryHtml}
         </div>
         <div class="detail-item">
           <span>${escapeHtml(t('thStatus', 'Status'))}</span><strong>${badge(item.status, 'status')}</strong>

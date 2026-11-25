@@ -1,4 +1,6 @@
 import '../../app_ui.dart';
+import '../../language/app_language.dart';
+import '../home/citizen_home_screen.dart';
 
 class ComplaintSuccessScreen extends StatelessWidget {
   final String complaintId;
@@ -23,9 +25,9 @@ class ComplaintSuccessScreen extends StatelessWidget {
       backgroundColor: const Color(0xFFF3F7F4),
       appBar: AppBar(
         automaticallyImplyLeading: false,
-        title: const Text(
-          'तक्रार यशस्वी',
-          style: TextStyle(fontWeight: FontWeight.bold),
+        title: Text(
+          AppLanguage.instance.translate('तक्रार यशस्वी'),
+          style: const TextStyle(fontWeight: FontWeight.bold),
         ),
         backgroundColor: darkGreen,
         foregroundColor: Colors.white,
@@ -57,21 +59,23 @@ class ComplaintSuccessScreen extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 24),
-                  const Text(
-                    'तक्रार यशस्वीरीत्या नोंदवली!',
+                  Text(
+                    AppLanguage.instance.translate('तक्रार यशस्वीरीत्या नोंदवली!'),
                     textAlign: TextAlign.center,
-                    style: TextStyle(
+                    style: const TextStyle(
                       fontSize: 24,
                       fontWeight: FontWeight.bold,
                       color: darkGreen,
                     ),
                   ),
                   const SizedBox(height: 12),
-                  const Text(
-                    'तुमच्या समस्येची माहिती मिळाली आहे. '
-                    'पुढील कार्यवाहीसाठी तक्रारीचा तपशील जतन करा.',
+                  Text(
+                    AppLanguage.instance.translate(
+                      'तुमच्या समस्येची माहिती मिळाली आहे. '
+                      'पुढील कार्यवाहीसाठी तक्रारीचा तपशील जतन करा.',
+                    ),
                     textAlign: TextAlign.center,
-                    style: TextStyle(
+                    style: const TextStyle(
                       fontSize: 15,
                       height: 1.5,
                       color: Colors.black54,
@@ -97,9 +101,9 @@ class ComplaintSuccessScreen extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'तक्रार क्रमांक',
-                          style: TextStyle(
+                        Text(
+                          AppLanguage.instance.translate('तक्रार क्रमांक'),
+                          style: const TextStyle(
                             fontSize: 14,
                             color: Colors.black54,
                           ),
@@ -116,19 +120,19 @@ class ComplaintSuccessScreen extends StatelessWidget {
                         const Divider(height: 30),
                         _detail(
                           Icons.category_rounded,
-                          'तक्रारीचा प्रकार',
-                          category,
+                          AppLanguage.instance.translate('तक्रारीचा प्रकार'),
+                          AppLanguage.instance.translate(category),
                         ),
                         const SizedBox(height: 20),
                         _detail(
                           Icons.location_on_rounded,
-                          'ठिकाण',
+                          AppLanguage.instance.translate('ठिकाण'),
                           location,
                         ),
                         const SizedBox(height: 20),
                         _detail(
                           Icons.description_rounded,
-                          'तक्रारीचे वर्णन',
+                          AppLanguage.instance.translate('तक्रारीचे वर्णन'),
                           description,
                         ),
                       ],
@@ -141,21 +145,23 @@ class ComplaintSuccessScreen extends StatelessWidget {
                       color: const Color(0xFFE5F4E9),
                       borderRadius: BorderRadius.circular(16),
                     ),
-                    child: const Row(
+                    child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(
+                        const Icon(
                           Icons.info_outline_rounded,
                           color: darkGreen,
                           size: 25,
                         ),
-                        SizedBox(width: 12),
+                        const SizedBox(width: 12),
                         Expanded(
                           child: Text(
-                            'हा प्रोटोटाइप आहे. तक्रार क्रमांक '
-                            'सध्या डेमोसाठी तयार केला जातो. '
-                            'प्रत्यक्ष नोंदणीसाठी backend जोडणे आवश्यक आहे.',
-                            style: TextStyle(
+                            AppLanguage.instance.translate(
+                              'हा प्रोटोटाइप आहे. तक्रार क्रमांक '
+                              'सध्या डेमोसाठी तयार केला जातो. '
+                              'प्रत्यक्ष नोंदणीसाठी backend जोडणे आवश्यक आहे.',
+                            ),
+                            style: const TextStyle(
                               color: darkGreen,
                               height: 1.5,
                             ),
@@ -169,15 +175,17 @@ class ComplaintSuccessScreen extends StatelessWidget {
                     height: 54,
                     child: ElevatedButton.icon(
                       onPressed: () {
-                        Navigator.popUntil(
-                          context,
-                          (route) => route.isFirst,
+                        Navigator.of(context).pushAndRemoveUntil(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const CitizenHomeScreen(),
+                          ),
+                          (route) => false,
                         );
                       },
                       icon: const Icon(Icons.home_rounded),
-                      label: const Text(
-                        'मुख्य स्क्रीनवर जा',
-                        style: TextStyle(
+                      label: Text(
+                        AppLanguage.instance.translate('मुख्य स्क्रीनवर जा'),
+                        style: const TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
                         ),
@@ -195,15 +203,19 @@ class ComplaintSuccessScreen extends StatelessWidget {
                   OutlinedButton.icon(
                     onPressed: () {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
+                        SnackBar(
                           content: Text(
-                            'तक्रार क्रमांक निवडून कॉपी करता येईल.',
+                            AppLanguage.instance.translate(
+                              'तक्रार क्रमांक निवडून कॉपी करता येईल.',
+                            ),
                           ),
                         ),
                       );
                     },
                     icon: const Icon(Icons.confirmation_number_rounded),
-                    label: const Text('तक्रार क्रमांक जतन करा'),
+                    label: Text(
+                      AppLanguage.instance.translate('तक्रार क्रमांक जतन करा'),
+                    ),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: darkGreen,
                       side: const BorderSide(color: green),
@@ -242,8 +254,9 @@ class ComplaintSuccessScreen extends StatelessWidget {
               ),
               const SizedBox(height: 5),
               Text(
-                value.trim().isEmpty ? 'माहिती उपलब्ध नाही' : value,
-                translate: value.trim().isEmpty,
+                value.trim().isEmpty
+                    ? AppLanguage.instance.translate('माहिती उपलब्ध नाही')
+                    : value,
                 softWrap: true,
                 style: const TextStyle(
                   fontSize: 15,

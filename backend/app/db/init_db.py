@@ -1,9 +1,10 @@
+import app.models
 from sqlalchemy import select, text
 
 from app.core.config import settings
 from app.core.security import hash_password
 from app.db.session import Base, SessionLocal, engine
-from app.models import User, Village
+from app.models import DocumentApplication, User, Village
 from app.services.directory import seed_maharashtra_directory
 
 
@@ -29,6 +30,42 @@ def init_db() -> None:
             connection.execute(
                 text("CREATE INDEX IF NOT EXISTS ix_villages_taluka ON villages (taluka)")
             )
+
+            user_columns = connection.execute(text("PRAGMA table_info(users)")).fetchall()
+            u_names = {column[1] for column in user_columns}
+            if "phone_number" not in u_names:
+                connection.execute(text("ALTER TABLE users ADD COLUMN phone_number VARCHAR(20)"))
+            connection.execute(
+                text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_phone_number ON users (phone_number)")
+            )
+
+            analysis_columns = connection.execute(
+                text("PRAGMA table_info(ai_analyses)")
+            ).fetchall()
+            analysis_column_names = {column[1] for column in analysis_columns}
+            analysis_additions = {
+                "severity_score": "FLOAT",
+                "severity_factor_scores_json": "TEXT",
+                "severity_missing_factors_json": "TEXT",
+                "severity_algorithm_version": "VARCHAR(50)",
+                "priority_severity_factor": "INTEGER",
+                "priority_urgency_factor": "INTEGER",
+                "priority_waiting_time_factor": "INTEGER",
+                "priority_factor_contributions_json": "TEXT",
+                "priority_factor_explanations_json": "TEXT",
+                "priority_missing_factors_json": "TEXT",
+                "priority_complete": "BOOLEAN",
+                "priority_algorithm_version": "VARCHAR(50)",
+                "priority_calculated_at": "DATETIME",
+            }
+            for column_name, column_type in analysis_additions.items():
+                if column_name not in analysis_column_names:
+                    connection.execute(
+                        text(
+                            f"ALTER TABLE ai_analyses ADD COLUMN "
+                            f"{column_name} {column_type}"
+                        )
+                    )
 
     with SessionLocal() as db:
         # Seed verified Maharashtra administrative hierarchy

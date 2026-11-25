@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
 
 class VerificationRequest(BaseModel):
@@ -28,7 +28,8 @@ class ComplaintCreateRequest(BaseModel):
 class ComplaintCreateResponse(BaseModel):
     complaint_id: int
     status: str
-    analysis_id: int
+    analysis_id: int | None = None
+    category: str | None = None
 
 
 class CitizenComplaintResponse(BaseModel):
@@ -53,6 +54,15 @@ class VerificationResponse(BaseModel):
     response: Literal["yes", "no"] | None
     reason: str | None
     responded_at: datetime | None
+
+    @computed_field
+    @property
+    def solved(self) -> bool | None:
+        if self.response == "yes":
+            return True
+        elif self.response == "no":
+            return False
+        return None
 
 
 class NotificationResponse(BaseModel):

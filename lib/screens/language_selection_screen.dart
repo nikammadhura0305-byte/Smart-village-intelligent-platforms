@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../language/app_language.dart';
 import '../widgets/gramsaksham_mark.dart';
+import 'auth/portal_selection_screen.dart';
 
 class LanguageSelectionScreen extends StatefulWidget {
   const LanguageSelectionScreen({super.key});
@@ -242,9 +243,11 @@ class _LanguageSelectionScreenState extends State<LanguageSelectionScreen> {
                         }
 
                         if (!context.mounted) return;
-                        Navigator.pushNamed(
+                        Navigator.pushReplacement(
                           context,
-                          '/login',
+                          MaterialPageRoute(
+                            builder: (_) => const PortalSelectionScreen(),
+                          ),
                         );
                       },
                       child: Row(

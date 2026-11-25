@@ -1,15 +1,6 @@
-import os
 import sys
 import uuid
 from pathlib import Path
-
-# Set up test database environment before app imports
-os.environ["DATABASE_URL"] = "sqlite:///./test_directory.db"
-if os.path.exists("test_directory.db"):
-    try:
-        os.remove("test_directory.db")
-    except Exception:
-        pass
 
 backend_dir = str(Path(__file__).resolve().parents[1])
 if backend_dir not in sys.path:

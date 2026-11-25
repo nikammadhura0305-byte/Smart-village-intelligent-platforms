@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GramSaksham • Super Admin Portal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --primary: #075D35;
+      --primary-light: #176B50;
+      --primary-dark: #043820;
+      --accent: #2E7D32;
+      --bg: #F4F7F5;
+      --surface: #FFFFFF;
+      --text: #1B2E24;
+      --muted: #5A7165;
+      --border: #DCE5E0;
+      --danger: #D32F2F;
+      --warning: #ED6C02;
+      --info: #0288D1;
+      --radius: 14px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Plus Jakarta Sans', sans-serif; }
+    body { background-color: var(--bg); color: var(--text); display: flex; min-height: 100vh; }
+    
+    /* Sidebar */
+    .sidebar { width: 260px; background: var(--primary-dark); color: #FFF; padding: 24px 18px; display: flex; flex-direction: column; gap: 20px; }
+    .brand { display: flex; align-items: center; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid rgba(255,255,255,0.1); }
+    .brand-logo { width: 40px; height: 40px; background: #FFF; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-weight: 800; color: var(--primary); font-size: 20px; }
+    .brand-title { font-weight: 800; font-size: 18px; letter-spacing: -0.5px; }
+    .brand-subtitle { font-size: 11px; color: #A5D6A7; text-transform: uppercase; letter-spacing: 0.5px; }
+    
+    .nav-list { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+    .nav-item { padding: 12px 14px; border-radius: 10px; cursor: pointer; font-size: 14px; font-weight: 600; color: #C8E6C9; transition: all 0.2s; display: flex; align-items: center; gap: 10px; }
+    .nav-item:hover, .nav-item.active { background: rgba(255,255,255,0.12); color: #FFF; }
+    
+    /* Main Area */
+    .main { flex: 1; padding: 30px; overflow-y: auto; }
+    .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
+    .page-title { font-size: 24px; font-weight: 800; color: var(--primary-dark); }
+    .auth-badge { display: flex; align-items: center; gap: 10px; background: var(--surface); padding: 8px 16px; border-radius: 30px; border: 1px solid var(--border); font-size: 13px; font-weight: 600; }
+    
+    /* Metrics Grid */
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 24px; }
+    .stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; box-shadow: 0 4px 12px rgba(0,0,0,0.03); }
+    .stat-label { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; margin-bottom: 6px; }
+    .stat-value { font-size: 26px; font-weight: 800; color: var(--primary); }
+    
+    /* Content Card */
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 22px; margin-bottom: 24px; box-shadow: 0 4px 12px rgba(0,0,0,0.03); }
+    .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+    .card-title { font-size: 18px; font-weight: 700; color: var(--primary-dark); }
+    
+    /* Tables */
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    th { text-align: left; padding: 12px; background: #F8FAF8; color: var(--muted); font-weight: 700; border-bottom: 1px solid var(--border); }
+    td { padding: 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    tr:hover td { background: #FAFCFA; }
+    
+    /* Badges & Buttons */
+    .badge { display: inline-block; padding: 4px 10px; border-radius: 20px; font-size: 11px; font-weight: 700; text-transform: uppercase; }
+    .badge-success { background: #E8F5E9; color: var(--accent); }
+    .badge-warning { background: #FFF3E0; color: var(--warning); }
+    .badge-danger { background: #FFEBEE; color: var(--danger); }
+    .badge-info { background: #E1F5FE; color: var(--info); }
+    
+    .btn { padding: 8px 14px; border-radius: 8px; border: none; font-size: 12.5px; font-weight: 700; cursor: pointer; transition: all 0.2s; }
+    .btn-primary { background: var(--primary); color: #FFF; }
+    .btn-primary:hover { background: var(--primary-light); }
+    .btn-danger { background: var(--danger); color: #FFF; }
+    .btn-sm { padding: 5px 10px; font-size: 11.5px; }
+
+    /* Login Modal */
+    .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: flex; align-items: center; justify-content: center; z-index: 1000; }
+    .modal-box { background: #FFF; width: 380px; padding: 30px; border-radius: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.2); }
+    .form-group { margin-bottom: 16px; }
+    .form-label { display: block; font-size: 12.5px; font-weight: 700; margin-bottom: 6px; color: var(--text); }
+    .form-input { width: 100%; padding: 10px 14px; border-radius: 8px; border: 1.5px solid var(--border); font-size: 14px; outline: none; }
+    .form-input:focus { border-color: var(--primary); }
+  </style>
+</head>
+<body>
+
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-logo">GS</div>
+      <div>
+        <div class="brand-title">GramSaksham</div>
+        <div class="brand-subtitle">Super Admin Desk</div>
+      </div>
+    </div>
+    <ul class="nav-list">
+      <li class="nav-item active" onclick="switchTab('overview')">📊 Overview & Health</li>
+      <li class="nav-item" onclick="switchTab('officers')">👤 Officer Approvals</li>
+      <li class="nav-item" onclick="switchTab('assignments')">🏛️ Village Assignments</li>
+      <li class="nav-item" onclick="switchTab('transfers')">🔄 Transfers & Handover</li>
+      <li class="nav-item" onclick="switchTab('audit')">🛡️ Audit Logs</li>
+    </ul>
+    <div style="margin-top: auto; padding-top: 16px; border-top: 1px solid rgba(255,255,255,0.1);">
+      <button class="btn btn-danger" style="width: 100%;" onclick="adminLogout()">Log Out</button>
+    </div>
+  </aside>
+
+  <!-- Main Area -->
+  <main class="main">
+    <div class="header">
+      <div>
+        <h1 class="page-title" id="pageTitle">Super Admin Command Center</h1>
+        <p style="font-size: 13px; color: var(--muted); margin-top: 4px;">Maharashtra Gram Panchayat Smart Administration Gateway</p>
+      </div>
+      <div class="auth-badge">
+        <span style="width: 8px; height: 8px; border-radius: 50%; background: #2E7D32;"></span>
+        <span id="adminName">Super Administrator</span>
+      </div>
+    </div>
+
+    <!-- Stats Grid -->
+    <div class="stats-grid" id="statsGrid">
+      <div class="stat-card">
+        <div class="stat-label">Total Villages</div>
+        <div class="stat-value" id="statVillages">--</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Registered Officers</div>
+        <div class="stat-value" id="statOfficers">--</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Pending Approval</div>
+        <div class="stat-value" style="color: var(--warning);" id="statPendingApproval">--</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Total Complaints</div>
+        <div class="stat-value" id="statComplaints">--</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Pending Grievances</div>
+        <div class="stat-value" style="color: var(--danger);" id="statPendingComplaints">--</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">System Health</div>
+        <div class="stat-value" style="font-size: 16px; color: var(--accent);" id="statHealth">Active (WAL)</div>
+      </div>
+    </div>
+
+    <!-- Dynamic Section -->
+    <div class="card" id="contentCard">
+      <div class="card-header">
+        <h2 class="card-title" id="sectionTitle">Village Officer Administration & Approvals</h2>
+        <button class="btn btn-primary btn-sm" onclick="fetchData()">Refresh</button>
+      </div>
+      <div id="tableContainer">Loading administrative data...</div>
+    </div>
+  </main>
+
+  <!-- Login Modal -->
+  <div class="modal-overlay" id="loginModal" style="display: none;">
+    <div class="modal-box">
+      <div style="text-align: center; margin-bottom: 20px;">
+        <h2 style="color: var(--primary); font-size: 20px; font-weight: 800;">GramSaksham Admin</h2>
+        <p style="font-size: 13px; color: var(--muted);">Authorized Super Admin credentials required</p>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Email or Mobile</label>
+        <input type="text" id="loginId" class="form-input" placeholder="admin@gramsaksham.gov.in" value="admin@gramsaksham.gov.in">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Password</label>
+        <input type="password" id="loginPass" class="form-input" placeholder="Enter admin password">
+      </div>
+      <button class="btn btn-primary" style="width: 100%; padding: 12px;" onclick="doAdminLogin()">Sign In to Console</button>
+      <p id="loginError" style="color: var(--danger); font-size: 12px; margin-top: 10px; text-align: center;"></p>
+    </div>
+  </div>
+
+  <script>
+    let token = localStorage.getItem('admin_token');
+    let currentTab = 'overview';
+
+    function checkAuth() {
+      if (!token) {
+        document.getElementById('loginModal').style.display = 'flex';
+      } else {
+        document.getElementById('loginModal').style.display = 'none';
+        fetchData();
+      }
+    }
+
+    async function doAdminLogin() {
+      const identifier = document.getElementById('loginId').value;
+      const password = document.getElementById('loginPass').value;
+      const errEl = document.getElementById('loginError');
+      errEl.innerText = '';
+
+      try {
+        const res = await fetch('/api/v1/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identifier, password })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Login failed');
+
+        if (data.user && data.user.role !== 'admin') {
+          throw new Error('Only Super Admin accounts can access this console.');
+        }
+
+        token = data.access_token;
+        localStorage.setItem('admin_token', token);
+        document.getElementById('loginModal').style.display = 'none';
+        fetchData();
+      } catch (err) {
+        errEl.innerText = err.message;
+      }
+    }
+
+    function adminLogout() {
+      localStorage.removeItem('admin_token');
+      token = null;
+      checkAuth();
+    }
+
+    function switchTab(tab) {
+      currentTab = tab;
+      document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+      event.target.classList.add('active');
+      fetchData();
+    }
+
+    async function fetchData() {
+      if (!token) return;
+
+      // 1. Fetch Overview
+      try {
+        const res = await fetch('/api/v1/admin/overview', {
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+        if (res.status === 401 || res.status === 403) return adminLogout();
+        const json = await res.json();
+        const d = json.data;
+        document.getElementById('statVillages').innerText = d.total_villages;
+        document.getElementById('statOfficers').innerText = d.total_officers;
+        document.getElementById('statPendingApproval').innerText = d.pending_officers_approval;
+        document.getElementById('statComplaints').innerText = d.total_complaints;
+        document.getElementById('statPendingComplaints').innerText = d.pending_complaints;
+      } catch (e) {
+        console.error(e);
+      }
+
+      // 2. Fetch specific tab content
+      const container = document.getElementById('tableContainer');
+      const title = document.getElementById('sectionTitle');
+
+      if (currentTab === 'overview' || currentTab === 'officers') {
+        title.innerText = 'Officer Registration & KYC Approval';
+        container.innerHTML = 'Loading officers...';
+        const res = await fetch('/api/v1/admin/officers', {
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+        const officers = await res.json();
+        if (!officers.length) {
+          container.innerHTML = '<p style="padding: 20px; color: var(--muted);">No officers found.</p>';
+          return;
+        }
+
+        let html = `<table>
+          <thead>
+            <tr>
+              <th>ID</th><th>Officer Name</th><th>Contact</th><th>Assigned Village</th><th>Status</th><th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>`;
+        officers.forEach(o => {
+          const v = o.primary_village ? `${o.primary_village.name} (${o.primary_village.taluka})` : 'Unassigned';
+          const stBadge = o.is_active ? '<span class="badge badge-success">Approved / Active</span>' : '<span class="badge badge-warning">Pending Approval</span>';
+          html += `<tr>
+            <td>#${o.id}</td>
+            <td><strong>${o.full_name}</strong></td>
+            <td>${o.email}<br><small>${o.phone_number || ''}</small></td>
+            <td>${v}</td>
+            <td>${stBadge}</td>
+            <td>
+              ${!o.is_active ? `<button class="btn btn-primary btn-sm" onclick="approveOfficer(${o.id}, true)">Approve</button>
+                                <button class="btn btn-danger btn-sm" onclick="approveOfficer(${o.id}, false)">Reject</button>` : `<span style="color: var(--muted); font-size: 11px;">Active</span>`}
+            </td>
+          </tr>`;
+        });
+        html += `</tbody></table>`;
+        container.innerHTML = html;
+      } else if (currentTab === 'audit') {
+        title.innerText = 'Immutable System Audit Logs';
+        container.innerHTML = 'Loading audit history...';
+        const res = await fetch('/api/v1/admin/audit-logs', {
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+        const logs = await res.json();
+        let html = `<table>
+          <thead>
+            <tr><th>Timestamp</th><th>Actor</th><th>Role</th><th>Action</th><th>Resource</th><th>Details</th></tr>
+          </thead>
+          <tbody>`;
+        logs.forEach(l => {
+          html += `<tr>
+            <td><small>${new Date(l.created_at).toLocaleString()}</small></td>
+            <td><strong>${l.actor_name}</strong></td>
+            <td><span class="badge badge-info">${l.actor_role}</span></td>
+            <td><strong>${l.action}</strong></td>
+            <td>${l.resource_type} #${l.resource_id || ''}</td>
+            <td><small>${JSON.stringify(l.details)}</small></td>
+          </tr>`;
+        });
+        html += `</tbody></table>`;
+        container.innerHTML = html;
+      } else if (currentTab === 'transfers') {
+        title.innerText = 'Officer Transfers & Digital Handover Ledger';
+        const res = await fetch('/api/v1/admin/handovers', {
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+        const handovers = await res.json();
+        let html = `<table>
+          <thead>
+            <tr><th>Handover ID</th><th>Village</th><th>From Officer</th><th>To Officer</th><th>Pending Work</th><th>Status</th></tr>
+          </thead>
+          <tbody>`;
+        handovers.forEach(h => {
+          html += `<tr>
+            <td>#${h.id}</td>
+            <td><strong>${h.village_name}</strong></td>
+            <td>${h.from_officer_name}</td>
+            <td>${h.to_officer_name}</td>
+            <td>${h.pending_complaints_count} complaints, ${h.pending_applications_count} apps</td>
+            <td><span class="badge badge-warning">${h.status}</span></td>
+          </tr>`;
+        });
+        html += `</tbody></table>`;
+        container.innerHTML = html;
+      }
+    }
+
+    async function approveOfficer(officerId, isApproved) {
+      if (!confirm(`Are you sure you want to ${isApproved ? 'APPROVE' : 'REJECT'} officer #${officerId}?`)) return;
+      try {
+        const res = await fetch(`/api/v1/admin/officers/${officerId}/approval`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`
+          },
+          body: JSON.stringify({
+            is_approved: isApproved,
+            rejection_reason: isApproved ? null : 'Rejected by administrator during verification.'
+          })
+        });
+        const json = await res.json();
+        alert(json.message);
+        fetchData();
+      } catch (e) {
+        alert(e.message);
+      }
+    }
+
+    checkAuth();
+  </script>
+</body>
+</html>

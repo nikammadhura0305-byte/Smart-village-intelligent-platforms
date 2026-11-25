@@ -1,14 +1,6 @@
-import os
 import sys
 import uuid
 from pathlib import Path
-
-os.environ["DATABASE_URL"] = "sqlite:///./test_village_auth.db"
-if os.path.exists("test_village_auth.db"):
-    try:
-        os.remove("test_village_auth.db")
-    except Exception:
-        pass
 
 backend_dir = str(Path(__file__).resolve().parents[1])
 if backend_dir not in sys.path:

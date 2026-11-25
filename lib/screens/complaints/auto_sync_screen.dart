@@ -1,4 +1,6 @@
 import '../../app_ui.dart';
+import '../../services/complaint_api_service.dart';
+import '../../services/complaint_storage.dart';
 import 'ai_processing_screen.dart';
 
 class AutoSyncScreen extends StatefulWidget {
@@ -21,9 +23,10 @@ class _AutoSyncScreenState extends State<AutoSyncScreen> {
   static const Color green = Color(0xFF218653);
   static const Color darkGreen = Color(0xFF145C3A);
 
-  bool _internetAvailable = true;
+  final bool _internetAvailable = true;
   bool _syncing = false;
   bool _synced = false;
+  String? _syncMessage;
 
   Future<void> _startSync() async {
     if (_syncing || _synced) return;
@@ -37,17 +40,55 @@ class _AutoSyncScreenState extends State<AutoSyncScreen> {
       return;
     }
 
-    setState(() => _syncing = true);
-
-    // Demo animation only; real server sync is not connected.
-    await Future<void>.delayed(const Duration(seconds: 2));
-
-    if (!mounted) return;
-
     setState(() {
-      _syncing = false;
-      _synced = true;
+      _syncing = true;
+      _syncMessage = 'सर्व्हरशी जोडणी करत आहे...';
     });
+
+    try {
+      // 1. Submit current complaint if present
+      String? serverComplaintId;
+      final desc = widget.description.trim();
+      final cat = widget.category.trim();
+      final fullText = desc.isNotEmpty ? desc : cat;
+
+      if (fullText.isNotEmpty) {
+        final res = await ComplaintApiService.instance.submitComplaint(
+          complaintText: fullText,
+          exactLocation: widget.location.trim().isNotEmpty ? widget.location.trim() : null,
+        );
+        serverComplaintId = (res['complaint_id'] ?? res['id'])?.toString();
+      }
+
+      // 2. Also sync any pending offline complaints from ComplaintStorage
+      final batchSynced = await ComplaintStorage.syncPendingComplaints();
+
+      if (!mounted) return;
+
+      setState(() {
+        _syncing = false;
+        _synced = true;
+        _syncMessage = serverComplaintId != null
+            ? 'तक्रार यशस्वीरित्या सिंक झाली! तक्रार क्र.: $serverComplaintId'
+            : '$batchSynced प्रलंबित तक्रारी यशस्वीरित्या सिंक झाल्या!';
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(_syncMessage ?? 'सिंक यशस्वी!'),
+          backgroundColor: green,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _syncing = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('सिंक अयशस्वी: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
   }
 
   void _continueToAI() {
@@ -108,7 +149,7 @@ class _AutoSyncScreenState extends State<AutoSyncScreen> {
                   const SizedBox(height: 22),
                   Text(
                     _synced
-                        ? 'सिंक प्रक्रिया पूर्ण!'
+                        ? 'सिंक प्रक्रिया यशस्वी!'
                         : _syncing
                             ? 'तक्रार सिंक होत आहे...'
                             : 'ऑटो सिंक व्यवस्थापन',
@@ -122,9 +163,8 @@ class _AutoSyncScreenState extends State<AutoSyncScreen> {
                   const SizedBox(height: 10),
                   Text(
                     _synced
-                        ? 'आता AI विश्लेषणाच्या पुढील टप्प्यावर जा.'
-                        : 'इंटरनेट उपलब्ध असल्याचे डेमो निवडा आणि '
-                            'तक्रार सिंक प्रक्रिया सुरू करा.',
+                        ? (_syncMessage ?? 'आता AI विश्लेषणाच्या पुढील टप्प्यावर जा.')
+                        : 'इंटरनेट कनेक्टिव्हिटी तपासा आणि तक्रार थेट सर्व्हरवर सिंक करा.',
                     textAlign: TextAlign.center,
                     style: const TextStyle(
                       fontSize: 14,
@@ -143,87 +183,29 @@ class _AutoSyncScreenState extends State<AutoSyncScreen> {
                       ),
                     ),
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'सिंक स्थिती',
-                          style: TextStyle(
-                            fontSize: 19,
-                            fontWeight: FontWeight.bold,
-                            color: darkGreen,
-                          ),
-                        ),
-                        const Divider(height: 28),
-                        SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          activeTrackColor: green,
-                          title: const Text(
-                            'डेमो इंटरनेट उपलब्ध',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          subtitle: Text(
-                            _internetAvailable
-                                ? 'इंटरनेट उपलब्ध असल्याचे डेमो'
-                                : 'इंटरनेट उपलब्ध नाही असे डेमो',
-                          ),
-                          value: _internetAvailable,
-                          onChanged: _syncing || _synced
-                              ? null
-                              : (value) {
-                                  setState(() {
-                                    _internetAvailable = value;
-                                  });
-                                },
-                        ),
-                        const SizedBox(height: 12),
-                        _statusRow(
-                          Icons.save_rounded,
-                          'तक्रारीची माहिती',
-                          'प्राप्त',
-                          green,
-                        ),
-                        const SizedBox(height: 18),
                         _statusRow(
                           Icons.wifi_rounded,
-                          'इंटरनेट',
-                          _internetAvailable ? 'उपलब्ध' : 'उपलब्ध नाही',
-                          _internetAvailable ? green : Colors.orange,
+                          'इंटरनेट स्थिती',
+                          _internetAvailable ? 'उपलब्ध (Connected)' : 'अनुपलब्ध',
+                          _internetAvailable ? green : Colors.red,
                         ),
-                        const SizedBox(height: 18),
+                        const Divider(height: 24),
                         _statusRow(
-                          Icons.cloud_upload_rounded,
-                          'सिंक स्थिती',
+                          Icons.cloud_queue_rounded,
+                          'सर्व्हर स्थिती',
                           _synced
-                              ? 'पूर्ण'
+                              ? 'सिंक पूर्ण (Synced)'
                               : _syncing
-                                  ? 'प्रक्रिया सुरू'
-                                  : 'प्रतीक्षेत',
-                          _synced ? green : Colors.orange,
+                                  ? 'सिंक प्रगतीपथावर...'
+                                  : 'प्रलंबित (Pending)',
+                          _synced
+                              ? green
+                              : _syncing
+                                  ? Colors.orange
+                                  : Colors.grey.shade700,
                         ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  Container(
-                    padding: const EdgeInsets.all(18),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'तक्रारीचा सारांश',
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.bold,
-                            color: darkGreen,
-                          ),
-                        ),
-                        const SizedBox(height: 14),
+                        const Divider(height: 24),
                         _summary('प्रकार', widget.category),
                         _summary('ठिकाण', widget.location),
                         _summary('वर्णन', widget.description,
@@ -252,7 +234,7 @@ class _AutoSyncScreenState extends State<AutoSyncScreen> {
                       ),
                       label: Text(
                         _synced
-                            ? 'सिंक पूर्ण'
+                            ? 'सिंक पूर्ण झाले'
                             : _syncing
                                 ? 'सिंक होत आहे...'
                                 : 'आता सिंक करा',

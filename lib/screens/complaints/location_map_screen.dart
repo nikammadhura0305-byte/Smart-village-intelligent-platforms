@@ -2,6 +2,7 @@ import 'dart:async';
 
 import '../../app_ui.dart';
 import '../../language/app_language.dart';
+import '../../services/auth_api_service.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:image_picker/image_picker.dart';
@@ -53,16 +54,71 @@ class _LocationMapScreenState extends State<LocationMapScreen> {
   MaharashtraLocationOption? selectedDistrict;
   MaharashtraLocationOption? selectedTaluka;
   MaharashtraLocationOption? selectedVillage;
+  String? _registeredVillageName;
+  String? _registeredTaluka;
+  String? _registeredDistrict;
 
   @override
   void initState() {
     super.initState();
     AppLanguage.instance.addListener(_languageChanged);
     locationController.clear();
+    _loadRegisteredVillage();
   }
 
   void _languageChanged() {
     if (mounted) setState(() {});
+  }
+
+  Future<void> _loadRegisteredVillage() async {
+    final cached = await AuthApiService.instance.getCachedUserProfile();
+    if (cached != null && cached['village'] is Map) {
+      final v = cached['village'] as Map;
+      final vName = v['name']?.toString();
+      final tName = v['taluka']?.toString();
+      final dName = v['district']?.toString();
+      if (vName != null && vName.isNotEmpty && mounted) {
+        setState(() {
+          _registeredVillageName = vName;
+          _registeredTaluka = tName;
+          _registeredDistrict = dName;
+          selectedVillage = MaharashtraLocationOption(
+            name: vName,
+            displayName: '$vName, ${tName ?? ""}, ${dName ?? ""}, Maharashtra',
+            point: const LatLng(18.5204, 73.8567),
+            osmType: 'node',
+            osmId: '0',
+          );
+          if (tName != null && tName.isNotEmpty) {
+            selectedTaluka = MaharashtraLocationOption(
+              name: tName,
+              displayName: '$tName, ${dName ?? ""}, Maharashtra',
+              point: const LatLng(18.5204, 73.8567),
+              osmType: 'relation',
+              osmId: '0',
+            );
+          }
+          if (dName != null && dName.isNotEmpty) {
+            selectedDistrict = MaharashtraLocationOption(
+              name: dName,
+              displayName: '$dName, Maharashtra',
+              point: const LatLng(18.5204, 73.8567),
+              osmType: 'relation',
+              osmId: '0',
+            );
+          }
+          if (locationController.text.trim().isEmpty) {
+            final locParts = [
+              _registeredVillageName,
+              if (_registeredTaluka != null && _registeredTaluka!.isNotEmpty) _registeredTaluka,
+              if (_registeredDistrict != null && _registeredDistrict!.isNotEmpty) _registeredDistrict,
+              'Maharashtra',
+            ];
+            locationController.text = locParts.whereType<String>().join(', ');
+          }
+        });
+      }
+    }
   }
 
   @override
@@ -304,22 +360,36 @@ class _LocationMapScreenState extends State<LocationMapScreen> {
     final taluka = selectedTaluka;
     final district = selectedDistrict;
 
-    if (village == null || taluka == null || district == null) {
+    String location = locationController.text.trim();
+    if (location.isEmpty && village != null && taluka != null && district != null) {
+      location = _selectedVillageLocation(village, taluka, district);
+    } else if (location.isEmpty && _registeredVillageName != null) {
+      location = [
+        _registeredVillageName,
+        if (_registeredTaluka != null && _registeredTaluka!.isNotEmpty) _registeredTaluka,
+        if (_registeredDistrict != null && _registeredDistrict!.isNotEmpty) _registeredDistrict,
+        'Maharashtra',
+      ].join(', ');
+    } else if (location.isEmpty && gpsAddress != null && gpsAddress!.isNotEmpty) {
+      location = gpsAddress!;
+    } else if (location.isEmpty && _lastGpsCoordinates != null) {
+      location = 'GPS: ' + _lastGpsCoordinates!;
+    }
+
+    if (location.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             _text(
-              mr: 'कृपया महाराष्ट्रातील जिल्हा, तालुका आणि गाव निवडा.',
-              hi: 'कृपया महाराष्ट्र में जिला, तालुका और गाँव चुनें।',
-              en: 'Select a Maharashtra district, taluka, and village.',
+              mr: 'कृपया तक्रारीचे अचूक ठिकाण किंवा गाव प्रविष्ट करा.',
+              hi: 'कृपया शिकायत का सटीक स्थान या गाँव दर्ज करें।',
+              en: 'Please provide the complaint location or village.',
             ),
           ),
         ),
       );
       return;
     }
-
-    final location = _selectedVillageLocation(village, taluka, district);
     Navigator.push(
       context,
       MaterialPageRoute<void>(
@@ -405,7 +475,55 @@ class _LocationMapScreenState extends State<LocationMapScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 16),
+            if (_registeredVillageName != null)
+              Container(
+                margin: const EdgeInsets.only(bottom: 16),
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE8F5E9),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: const Color(0xFF81C784)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.verified_user_rounded, color: darkGreen, size: 28),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _text(
+                              mr: 'नोंदणीकृत गाव (खात्याशी जोडलेले)',
+                              hi: 'पंजीकृत गाँव (खाते से जुड़ा हुआ)',
+                              en: 'Registered Village (Linked to Account)',
+                            ),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: darkGreen,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            [
+                              _registeredVillageName,
+                              if (_registeredTaluka != null && _registeredTaluka!.isNotEmpty) _registeredTaluka,
+                              if (_registeredDistrict != null && _registeredDistrict!.isNotEmpty) _registeredDistrict,
+                            ].whereType<String>().join(', '),
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF1B5E20),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             _locationSelectionCard(),
             const SizedBox(height: 16),
             Container(

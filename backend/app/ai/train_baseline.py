@@ -8,7 +8,10 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.pipeline import FeatureUnion
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score, classification_report, f1_score
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection imp
+
+
++.ort train_test_split
 from sklearn.pipeline import Pipeline
 
 DATASET_PATH = Path(__file__).resolve().parents[2] / "data" / "complaints_sample.csv"

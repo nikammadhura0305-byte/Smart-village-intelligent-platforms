@@ -1,3 +1,5 @@
+import asyncio
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -5,15 +7,44 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from app.api.routes import ai, auth, citizen, health, intelligence, notifications, officer, users
+from app.api.routes import (
+    admin,
+    ai,
+    auth,
+    citizen,
+    documents,
+    health,
+    intelligence,
+    notifications,
+    officer,
+    password_reset,
+    users,
+)
 from app.core.config import settings
 from app.db.init_db import init_db
+from app.services.priority import priority_recalculation_loop
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
-    yield
+    priority_task = (
+        asyncio.create_task(
+            priority_recalculation_loop(),
+            name="priority-recalculation",
+        )
+        if settings.priority_recalculation_enabled
+        else None
+    )
+    try:
+        yield
+    finally:
+        if priority_task is not None:
+            priority_task.cancel()
+            try:
+                await priority_task
+            except asyncio.CancelledError:
+                pass
 
 
 app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
@@ -31,20 +62,33 @@ app.add_middleware(
 )
 app.include_router(health.router, prefix="/api/v1")
 app.include_router(auth.router, prefix="/api/v1")
+app.include_router(password_reset.router, prefix="/api/v1")
 app.include_router(users.router, prefix="/api/v1")
 app.include_router(ai.router, prefix="/api/v1")
 app.include_router(officer.router, prefix="/api/v1")
 app.include_router(citizen.router, prefix="/api/v1")
+app.include_router(documents.router, prefix="/api/v1")
 app.include_router(notifications.router, prefix="/api/v1")
+app.include_router(admin.router, prefix="/api/v1")
 app.include_router(intelligence.router, prefix="/api/v1")
+
 app.include_router(health.router)
 app.include_router(auth.router)
+app.include_router(password_reset.router)
 app.include_router(users.router)
 app.include_router(ai.router)
 app.include_router(officer.router)
 app.include_router(citizen.router)
+app.include_router(documents.router)
 app.include_router(notifications.router)
+app.include_router(admin.router)
 app.include_router(intelligence.router)
+
+app.mount(
+    "/admin",
+    StaticFiles(directory=Path(__file__).parent / "static" / "admin", html=True),
+    name="admin-dashboard",
+)
 app.mount(
     "/dashboard",
     StaticFiles(directory=Path(__file__).parent / "static" / "officer", html=True),

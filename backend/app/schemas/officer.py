@@ -1,10 +1,11 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 ComplaintStatus = Literal["Pending", "Assigned", "In Progress", "Resolved", "Closed", "Reopened", "Escalated", "Rejected"]
+SeverityLevel = Literal["Low", "Medium", "High", "Critical"]
 
 
 class AssignmentRequest(BaseModel):
@@ -29,8 +30,38 @@ class WorkOrderActionRequest(BaseModel):
 
 class AIOverrideRequest(BaseModel):
     corrected_category: str | None = Field(default=None, max_length=100)
-    corrected_severity: str | None = Field(default=None, max_length=50)
+    corrected_severity: SeverityLevel | None = None
     override_reason: str = Field(min_length=2, max_length=1000)
+
+    @field_validator("override_reason")
+    @classmethod
+    def validate_override_reason(cls, value: str) -> str:
+        normalized = value.strip()
+        if len(normalized) < 2:
+            raise ValueError("override_reason must contain at least 2 non-whitespace characters")
+        return normalized
+
+
+class SeverityReviewEntry(BaseModel):
+    calculated_severity: str
+    previous_severity: str
+    corrected_severity: str
+    reason: str
+    officer_id: int
+    officer_name: str
+    created_at: datetime
+
+
+class PriorityHistoryEntry(BaseModel):
+    previous_priority: str | None
+    new_priority: str
+    previous_score: float | None
+    new_score: float
+    reason: str
+    change_source: str
+    actor_id: int | None
+    actor_name: str | None
+    created_at: datetime
 
 
 class VillageAsset(BaseModel):
@@ -56,8 +87,26 @@ class ComplaintSummary(BaseModel):
     created_at: datetime | None
     category: str | None
     severity: str | None
+    calculated_severity: str | None = None
+    severity_score: float | None = None
+    severity_reviewed: bool = False
+    severity_review_reason: str | None = None
+    severity_reviewed_at: datetime | None = None
+    severity_reviewed_by: str | None = None
+    severity_explanation: str | None = None
+    severity_missing_factors: list[str] | None = None
+    severity_complete: bool | None = None
+    severity_algorithm_version: str | None = None
     priority_level: str | None
     priority_score: float | None
+    priority_factor_scores: dict[str, int] | None = None
+    priority_factor_contributions: dict[str, float] | None = None
+    priority_factor_explanations: dict[str, str] | None = None
+    priority_missing_factors: list[str] | None = None
+    priority_complete: bool | None = None
+    priority_algorithm_version: str | None = None
+    priority_calculated_at: datetime | None = None
+    priority_explanation: str | None = None
     assigned_department: str | None
     location: str | None = None
     has_coordinates: bool = False
@@ -90,8 +139,10 @@ class ComplaintDetail(ComplaintSummary):
     matching_complaint_id: int | None
     similarity_score: float | None
     recommended_department: str | None
-    severity_explanation: str | None
-    priority_explanation: str | None
+    severity_factor_scores: dict[str, int] | None = None
+    severity_factor_contributions: dict[str, float] | None = None
+    severity_factor_explanations: dict[str, str] | None = None
+    severity_review_history: list[SeverityReviewEntry] = Field(default_factory=list)
 
 
 class OfficerOption(BaseModel):
@@ -125,7 +176,15 @@ class DashboardResponse(BaseModel):
     overdue_complaints: int = 0
     critical_complaints: int
     high_priority_complaints: int
+    high_severity_complaints: int = 0
+    emergency_complaints: int = 0
+    pending_assignments: int = 0
     complaints_by_category: dict[str, int]
+    monthly_complaints: dict[str, int] = {}
+    resolution_statistics: dict[str, int | float] = {}
+    recent_complaints: list[dict[str, int | str | float | bool | None]] = []
+    urgent_complaints: list[dict[str, int | str | float | bool | None]] = []
+    recent_activities: list[dict[str, int | str | float | bool | None]] = []
 
 
 class InsightResponse(BaseModel):

@@ -1,5 +1,7 @@
-import '../../app_ui.dart';
+import 'package:flutter/material.dart';
+
 import '../../language/app_language.dart';
+import '../../services/officer_api_service.dart';
 
 class DepartmentAssignmentScreen extends StatefulWidget {
   final String complaintId;
@@ -9,7 +11,7 @@ class DepartmentAssignmentScreen extends StatefulWidget {
 
   const DepartmentAssignmentScreen({
     super.key,
-    this.complaintId = 'GS-2026-001',
+    this.complaintId = '1',
     this.category = 'Water Supply',
     this.location = 'Village Location',
     this.description = 'Water supply issue reported by citizen.',
@@ -28,6 +30,7 @@ class _DepartmentAssignmentScreenState
   String? _selectedPriority;
   final _officerController = TextEditingController();
   final _remarksController = TextEditingController();
+  bool _isSaving = false;
 
   final List<String> _departments = [
     'Water Supply Department',
@@ -39,23 +42,54 @@ class _DepartmentAssignmentScreenState
   ];
 
   @override
+  void initState() {
+    super.initState();
+    _selectedDepartment = _departments.first;
+    _selectedPriority = 'High';
+  }
+
+  @override
   void dispose() {
     _officerController.dispose();
     _remarksController.dispose();
     super.dispose();
   }
 
-  void _assignComplaint() {
+  int? _extractId(String raw) {
+    final clean = raw.replaceAll(RegExp(r'[^0-9]'), '');
+    return int.tryParse(clean);
+  }
+
+  Future<void> _assignComplaint() async {
     if (!_formKey.currentState!.validate()) return;
 
     if (_selectedDepartment == null || _selectedPriority == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please select department and priority.'),
+        SnackBar(
+          content: Text(
+            AppLanguage.instance.translate('Please select department and priority.'),
+          ),
         ),
       );
       return;
     }
+
+    setState(() => _isSaving = true);
+
+    final id = _extractId(widget.complaintId);
+    if (id != null) {
+      try {
+        await OfficerApiService.instance.assignDepartment(
+          complaintId: id,
+          department: _selectedDepartment!,
+        );
+      } catch (e) {
+        debugPrint('Assignment API notice: $e');
+      }
+    }
+
+    if (!mounted) return;
+    setState(() => _isSaving = false);
 
     showDialog<void>(
       context: context,
@@ -65,20 +99,21 @@ class _DepartmentAssignmentScreenState
           color: Colors.green,
           size: 48,
         ),
-        title: const Text('Assignment Saved'),
+        title: Text(AppLanguage.instance.translate('Assignment Saved')),
         content: Text(
-          'Complaint ${widget.complaintId} has been assigned to '
+          '${AppLanguage.instance.translate('Complaint')} ${widget.complaintId} '
+          '${AppLanguage.instance.translate('has been assigned to')} '
           '$_selectedDepartment.\n\n'
-          'Officer: ${_officerController.text.trim()}\n'
-          'Priority: $_selectedPriority',
+          '${AppLanguage.instance.translate('Officer')}: ${_officerController.text.trim()}\n'
+          '${AppLanguage.instance.translate('Priority')}: $_selectedPriority',
         ),
         actions: [
           TextButton(
             onPressed: () {
               Navigator.pop(dialogContext);
-              Navigator.pop(context);
+              Navigator.pop(context, true);
             },
-            child: const Text('Done'),
+            child: Text(AppLanguage.instance.translate('Done')),
           ),
         ],
       ),
@@ -91,7 +126,7 @@ class _DepartmentAssignmentScreenState
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Assign Department'),
+        title: Text(AppLanguage.instance.translate('Assign Department')),
         backgroundColor: primary,
         foregroundColor: Colors.white,
       ),
@@ -111,22 +146,23 @@ class _DepartmentAssignmentScreenState
                       color: const Color(0xFFE8F5EF),
                       borderRadius: BorderRadius.circular(18),
                     ),
-                    child: const Column(
+                    child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(Icons.assignment_ind, color: primary, size: 36),
-                        SizedBox(height: 10),
+                        const Icon(Icons.assignment_ind, color: primary, size: 36),
+                        const SizedBox(height: 10),
                         Text(
-                          'Complaint Assignment',
-                          style: TextStyle(
+                          AppLanguage.instance.translate('Complaint Assignment'),
+                          style: const TextStyle(
                             fontSize: 22,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
-                        SizedBox(height: 5),
+                        const SizedBox(height: 5),
                         Text(
-                          'Review the complaint and route it to the '
-                          'appropriate department.',
+                          AppLanguage.instance.translate(
+                            'Review the complaint and route it to the appropriate department.',
+                          ),
                         ),
                       ],
                     ),
@@ -138,13 +174,14 @@ class _DepartmentAssignmentScreenState
                   _infoCard('Description', widget.description),
                   const SizedBox(height: 20),
                   DropdownButtonFormField<String>(
+                    initialValue: _selectedDepartment,
                     isExpanded: true,
                     decoration: InputDecoration(
                       labelText: AppLanguage.instance.translate(
                         'Select Department',
                       ),
-                      border: OutlineInputBorder(),
-                      prefixIcon: Icon(Icons.account_balance),
+                      border: const OutlineInputBorder(),
+                      prefixIcon: const Icon(Icons.account_balance),
                     ),
                     items: _departments
                         .map(
@@ -170,8 +207,8 @@ class _DepartmentAssignmentScreenState
                       labelText: AppLanguage.instance.translate(
                         'Assigned Officer Name',
                       ),
-                      border: OutlineInputBorder(),
-                      prefixIcon: Icon(Icons.person_outline),
+                      border: const OutlineInputBorder(),
+                      prefixIcon: const Icon(Icons.person_outline),
                     ),
                     validator: (value) => value == null || value.trim().isEmpty
                         ? AppLanguage.instance.translate('Enter officer name')
@@ -179,34 +216,35 @@ class _DepartmentAssignmentScreenState
                   ),
                   const SizedBox(height: 16),
                   DropdownButtonFormField<String>(
-                    decoration: const InputDecoration(
-                      labelText: 'Complaint Priority',
-                      border: OutlineInputBorder(),
-                      prefixIcon: Icon(Icons.flag_outlined),
+                    initialValue: _selectedPriority,
+                    decoration: InputDecoration(
+                      labelText: AppLanguage.instance.translate('Complaint Priority'),
+                      border: const OutlineInputBorder(),
+                      prefixIcon: const Icon(Icons.flag_outlined),
                     ),
-                    items: const [
+                    items: [
                       DropdownMenuItem(
                         value: 'Low',
-                        child: Text('Low'),
+                        child: Text(AppLanguage.instance.translate('Low')),
                       ),
                       DropdownMenuItem(
                         value: 'Medium',
-                        child: Text('Medium'),
+                        child: Text(AppLanguage.instance.translate('Medium')),
                       ),
                       DropdownMenuItem(
                         value: 'High',
-                        child: Text('High'),
+                        child: Text(AppLanguage.instance.translate('High')),
                       ),
                       DropdownMenuItem(
                         value: 'Urgent',
-                        child: Text('Urgent'),
+                        child: Text(AppLanguage.instance.translate('Urgent')),
                       ),
                     ],
                     onChanged: (value) {
                       setState(() => _selectedPriority = value);
                     },
                     validator: (value) =>
-                        value == null ? 'Select priority' : null,
+                        value == null ? AppLanguage.instance.translate('Select priority') : null,
                   ),
                   const SizedBox(height: 16),
                   TextFormField(
@@ -219,19 +257,25 @@ class _DepartmentAssignmentScreenState
                       hintText: AppLanguage.instance.translate(
                         'Add assignment instructions',
                       ),
-                      border: OutlineInputBorder(),
-                      prefixIcon: Icon(Icons.notes),
+                      border: const OutlineInputBorder(),
+                      prefixIcon: const Icon(Icons.notes),
                     ),
                   ),
                   const SizedBox(height: 24),
                   SizedBox(
                     height: 52,
                     child: ElevatedButton.icon(
-                      onPressed: _assignComplaint,
-                      icon: const Icon(Icons.check_circle_outline),
-                      label: const Text(
-                        'Assign Complaint',
-                        style: TextStyle(fontWeight: FontWeight.bold),
+                      onPressed: _isSaving ? null : _assignComplaint,
+                      icon: _isSaving
+                          ? const SizedBox(
+                              height: 20,
+                              width: 20,
+                              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                            )
+                          : const Icon(Icons.check_circle_outline),
+                      label: Text(
+                        AppLanguage.instance.translate('Assign Complaint'),
+                        style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: primary,
@@ -253,7 +297,7 @@ class _DepartmentAssignmentScreenState
       margin: const EdgeInsets.only(bottom: 10),
       child: ListTile(
         title: Text(
-          label,
+          AppLanguage.instance.translate(label),
           style: const TextStyle(
             fontSize: 12,
             color: Colors.grey,

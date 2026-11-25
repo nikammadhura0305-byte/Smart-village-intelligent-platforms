@@ -1,18 +1,9 @@
 import base64
-import os
 import sys
 import uuid
 from pathlib import Path
 
 import pytest
-
-# Use isolated test SQLite database
-os.environ["DATABASE_URL"] = "sqlite:///./test_evidence.db"
-if os.path.exists("test_evidence.db"):
-    try:
-        os.remove("test_evidence.db")
-    except Exception:
-        pass
 
 backend_dir = str(Path(__file__).resolve().parents[1])
 if backend_dir not in sys.path:
@@ -21,6 +12,7 @@ if backend_dir not in sys.path:
 from fastapi.testclient import TestClient
 
 from app.core.security import hash_password
+from app.db.init_db import init_db
 from app.db.session import SessionLocal
 from app.main import app
 from app.models import Complaint, User, Village
@@ -28,6 +20,12 @@ from app.api.routes import citizen as citizen_routes
 from app.ai.evidence import MAX_EVIDENCE_BYTES
 
 UPLOAD_DIR = Path(__file__).resolve().parents[1] / "uploads" / "evidence"
+
+
+@pytest.fixture(scope="module", autouse=True)
+def setup_database():
+    init_db()
+    yield
 
 
 def seed_evidence_test_data() -> tuple[str, str, int]:

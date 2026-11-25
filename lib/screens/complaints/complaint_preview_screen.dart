@@ -5,9 +5,10 @@ import '../../app_ui.dart';
 import '../../language/app_language.dart';
 import 'package:image_picker/image_picker.dart';
 
-import '../../services/complaint_storage.dart';
 import '../../widgets/gramsaksham_mark.dart';
-import 'offline_storage_screen.dart';
+import '../../services/complaint_api_service.dart';
+import '../../services/complaint_storage.dart';
+import 'complaint_success_screen.dart';
 
 class ComplaintPreviewScreen extends StatelessWidget {
   final String category;
@@ -325,42 +326,7 @@ class ComplaintPreviewScreen extends StatelessWidget {
 
     if (confirmed != true || !context.mounted) return;
 
-    try {
-      await ComplaintStorage.saveComplaint(
-        category: category,
-        location: location,
-        description: description,
-      );
-
-      if (!context.mounted) return;
-
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute<void>(
-          builder: (_) => OfflineStorageScreen(
-            category: category,
-            location: location,
-            description: description,
-          ),
-        ),
-      );
-    } catch (e) {
-      if (!context.mounted) return;
-      debugPrint('Complaint could not be saved: $e');
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            _text(
-              mr: 'तक्रार जतन करता आली नाही. पुन्हा प्रयत्न करा.',
-              hi: 'शिकायत सेव नहीं हो सकी। फिर से प्रयास करें।',
-              en: 'The complaint could not be saved. Please try again.',
-            ),
-          ),
-          backgroundColor: Colors.red,
-        ),
-      );
-    }
+    await _submitComplaint(context);
   }
 
   Widget _buildDetail({
@@ -489,6 +455,118 @@ class ComplaintPreviewScreen extends StatelessWidget {
         );
       },
     );
+  }
+
+Future<void> _submitComplaint(BuildContext context) async {
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogCtx) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          content: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const CircularProgressIndicator(color: primaryGreen),
+                const SizedBox(height: 20),
+                Text(
+                  _text(
+                    mr: 'तक्रार नोंदणी सुरू आहे...',
+                    hi: 'शिकायत दर्ज की जा रही है...',
+                    en: 'Submitting complaint to GramSaksham...',
+                  ),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    try {
+      double? lat;
+      double? lon;
+      if (liveGpsCoordinates != null && liveGpsCoordinates!.contains(',')) {
+        final parts = liveGpsCoordinates!.split(',');
+        if (parts.length >= 2) {
+          lat = double.tryParse(parts[0].trim());
+          lon = double.tryParse(parts[1].trim());
+        }
+      }
+
+      final submitResponse = await ComplaintApiService.instance.submitComplaint(
+        complaintText: description.trim().isNotEmpty ? description.trim() : category,
+        language: AppLanguage.instance.language,
+        exactLocation: location,
+        latitude: lat,
+        longitude: lon,
+      );
+
+      final int complaintId = (submitResponse['complaint_id'] ?? submitResponse['id']) as int;
+
+      if (attachment != null) {
+        try {
+          final bytes = await attachment!.readAsBytes();
+          final mediaType = isVideo ? 'video/mp4' : 'image/jpeg';
+          await ComplaintApiService.instance.uploadEvidence(
+            complaintId: complaintId,
+            filename: attachment!.name,
+            mediaType: mediaType,
+            bytes: bytes,
+          );
+        } catch (e) {
+          debugPrint('Evidence upload note: $e');
+        }
+      }
+
+      try {
+        await ComplaintStorage.saveComplaint(
+          category: category,
+          location: location,
+          description: description,
+          synced: true,
+          serverId: complaintId,
+        );
+      } catch (_) {}
+
+      if (!context.mounted) return;
+      Navigator.pop(context); // close progress dialog
+
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => ComplaintSuccessScreen(
+            complaintId: '#$complaintId',
+            category: category,
+            location: location,
+            description: description,
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      Navigator.pop(context); // close progress dialog
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${_text(mr: "तक्रार नोंदणी अयशस्वी: ", hi: "शिकायत दर्ज करने में विफल: ", en: "Complaint submission failed: ")}$e',
+          ),
+          backgroundColor: Colors.red.shade700,
+          duration: const Duration(seconds: 5),
+          action: SnackBarAction(
+            label: _text(mr: 'पुन्हा प्रयत्न करा', hi: 'पुनः प्रयास करें', en: 'Retry'),
+            textColor: Colors.white,
+            onPressed: () => _confirmSubmission(context),
+          ),
+        ),
+      );
+    }
   }
 
   String _text({

@@ -1,13 +1,17 @@
 import '../../app_ui.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../../language/app_language.dart';
 import '../../widgets/gramsaksham_mark.dart';
+import '../../services/auth_api_service.dart';
 
+import 'forgot_password_screen.dart';
 import 'register_screen.dart';
 import '../home/citizen_home_screen.dart';
+import '../officer/officer_dashboard.dart';
+import '../officer/officer_village_assignment_screen.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  final String? portalMode;
+  const LoginScreen({super.key, this.portalMode});
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -16,7 +20,7 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
 
-  final mobileController = TextEditingController();
+  final identifierController = TextEditingController();
   final passwordController = TextEditingController();
 
   bool hidePassword = true;
@@ -27,9 +31,18 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   void dispose() {
-    mobileController.dispose();
+    identifierController.dispose();
     passwordController.dispose();
     super.dispose();
+  }
+
+  /// Builds the login payload prepared for FastAPI backend authentication:
+  /// POST /api/v1/auth/login with {"identifier": ..., "password": ...}
+  Map<String, String> getLoginPayload() {
+    return {
+      'identifier': identifierController.text.trim(),
+      'password': passwordController.text,
+    };
   }
 
   Future<void> _login() async {
@@ -40,65 +53,91 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() => isLoading = true);
 
     try {
-      final prefs = await SharedPreferences.getInstance();
-
-      // Registration madhil saved details
-      final savedMobile = prefs.getString('user_mobile');
-      final savedPassword = prefs.getString('user_password');
-
-      final enteredMobile = mobileController.text.trim();
-      final enteredPassword = passwordController.text;
-      debugPrint('Saved mobile exists: ${savedMobile != null}');
-      debugPrint('Saved password exists: ${savedPassword != null}');
-      debugPrint('Entered mobile matches: ${enteredMobile == savedMobile}');
-      debugPrint(
-          'Entered password matches: ${enteredPassword == savedPassword}');
-
-      if (savedMobile == null || savedPassword == null) {
-        if (!mounted) return;
-
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Please register first!',
-            ),
-            backgroundColor: Colors.orange,
-          ),
-        );
-        return;
-      }
-
-      // Mobile number ani password donhi check hotil
-      if (enteredMobile != savedMobile || enteredPassword != savedPassword) {
-        if (!mounted) return;
-
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'चुकीचा मोबाइल नंबर किंवा पासवर्ड!',
-            ),
-            backgroundColor: Colors.red,
-          ),
-        );
-        return;
-      }
-
-      await prefs.setBool('is_logged_in', true);
+      final response = await AuthApiService.instance.login(
+        identifier: identifierController.text.trim(),
+        password: passwordController.text,
+      );
 
       if (!mounted) return;
 
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (context) => const CitizenHomeScreen(),
+      final user = response['user'] as Map<String, dynamic>?;
+      final role = user?['role']?.toString().toLowerCase() ?? 'villager';
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            AppLanguage.instance.translate('लॉगिन यशस्वी झाले!'),
+          ),
+          backgroundColor: green,
+        ),
+      );
+
+      if (role == 'village_officer' || role == 'officer') {
+        final dynamic villageId = user?['village_id'];
+        if (villageId == null || villageId == 0) {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(
+              builder: (context) => const OfficerVillageAssignmentScreen(),
+            ),
+          );
+        } else {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(
+              builder: (context) => OfficerDashboardScreen(),
+            ),
+          );
+        }
+      } else if (role == 'admin') {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (context) => OfficerDashboardScreen(),
+          ),
+        );
+      } else {
+        if (widget.portalMode == 'officer') {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                AppLanguage.instance.text(
+                  mr: 'हे खाते ग्रामसेवक अधिकारासाठी नाही. नागरिक डॅशबोर्ड सुरू करत आहे.',
+                  hi: 'यह खाता अधिकारी नहीं है। नागरिक डैशबोर्ड खोला जा रहा है।',
+                  en: 'This account does not have officer privileges. Opening citizen portal.',
+                ),
+              ),
+              backgroundColor: Colors.orange.shade800,
+            ),
+          );
+        }
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (context) => const CitizenHomeScreen(),
+          ),
+        );
+      }
+    } on AuthApiException catch (e) {
+      if (!mounted) return;
+      final msg = e.message.toLowerCase().contains('pending') && e.message.toLowerCase().contains('approval')
+          ? AppLanguage.instance.text(
+              mr: 'ग्रामसेवक नोंदणी प्रशासकाच्या मंजुरीच्या प्रतीक्षेत आहे.',
+              hi: 'अधिकारी पंजीकरण प्रशासक की स्वीकृति के लिए लंबित है।',
+              en: 'Officer registration is pending administrator approval.',
+            )
+          : e.message;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(msg),
+          backgroundColor: Colors.red,
         ),
       );
     } catch (e) {
       if (!mounted) return;
-
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Login error: $e'),
+          content: Text('लॉगिन त्रुटी: $e'),
           backgroundColor: Colors.red,
         ),
       );
@@ -159,36 +198,38 @@ class _LoginScreenState extends State<LoginScreen> {
                         children: [
                           const GramSakshamMark(size: 66),
                           const SizedBox(height: 12),
-                          const Text(
-                            'ग्रामसक्षम',
-                            style: TextStyle(
+                          Text(
+                            AppLanguage.instance.translate('ग्रामसक्षम'),
+                            style: const TextStyle(
                               fontSize: 26,
                               fontWeight: FontWeight.bold,
                               color: darkGreen,
                             ),
                           ),
                           const SizedBox(height: 4),
-                          const Text(
-                            'आपले स्वागत आहे',
-                            style: TextStyle(
+                          Text(
+                            AppLanguage.instance.translate('आपले स्वागत आहे'),
+                            style: const TextStyle(
                               fontSize: 15,
                               color: darkGreen,
                             ),
                           ),
                           const SizedBox(height: 28),
 
-                          // Mobile number
+                          // Identifier field (Email or Mobile Number)
                           TextFormField(
-                            controller: mobileController,
-                            keyboardType: TextInputType.phone,
-                            maxLength: 10,
+                            controller: identifierController,
+                            keyboardType: TextInputType.emailAddress,
                             style: const TextStyle(fontSize: 16),
                             decoration: InputDecoration(
-                              hintText:
-                                  AppLanguage.instance.translate('मोबाईल नंबर'),
-                              counterText: '',
+                              labelText: AppLanguage.instance.translate(
+                                'ईमेल किंवा मोबाईल नंबर',
+                              ),
+                              hintText: AppLanguage.instance.translate(
+                                'Email or Mobile Number',
+                              ),
                               prefixIcon: const Icon(
-                                Icons.phone_android,
+                                Icons.alternate_email,
                                 color: green,
                               ),
                               filled: true,
@@ -203,11 +244,22 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                             ),
                             validator: (value) {
-                              if (value == null ||
-                                  !RegExp(r'^[0-9]{10}$')
-                                      .hasMatch(value.trim())) {
+                              if (value == null || value.trim().isEmpty) {
                                 return AppLanguage.instance.translate(
-                                  '10 अंकी मोबाइल नंबर टाका',
+                                  'ईमेल किंवा 10 अंकी मोबाईल नंबर टाका',
+                                );
+                              }
+                              final trimmed = value.trim();
+                              final isEmail = RegExp(
+                                r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$',
+                              ).hasMatch(trimmed);
+                              final isPhone = RegExp(
+                                r'^[6-9][0-9]{9}$',
+                              ).hasMatch(trimmed);
+
+                              if (!isEmail && !isPhone) {
+                                return AppLanguage.instance.translate(
+                                  'योग्य ईमेल किंवा 10 अंकी मोबाईल नंबर टाका',
                                 );
                               }
                               return null;
@@ -221,8 +273,8 @@ class _LoginScreenState extends State<LoginScreen> {
                             obscureText: hidePassword,
                             style: const TextStyle(fontSize: 16),
                             decoration: InputDecoration(
-                              hintText:
-                                  AppLanguage.instance.translate('पासवर्ड'),
+                              labelText: AppLanguage.instance.translate('पासवर्ड'),
+                              hintText: AppLanguage.instance.translate('पासवर्ड'),
                               prefixIcon: const Icon(
                                 Icons.lock_outline,
                                 color: green,
@@ -263,17 +315,16 @@ class _LoginScreenState extends State<LoginScreen> {
                             alignment: Alignment.centerRight,
                             child: TextButton(
                               onPressed: () {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text(
-                                      'Password reset feature coming soon.',
-                                    ),
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (context) => const ForgotPasswordScreen(),
                                   ),
                                 );
                               },
-                              child: const Text(
-                                'पासवर्ड विसरलात?',
-                                style: TextStyle(
+                              child: Text(
+                                AppLanguage.instance.translate('पासवर्ड विसरलात?'),
+                                style: const TextStyle(
                                   fontSize: 14,
                                   color: green,
                                 ),
@@ -304,9 +355,9 @@ class _LoginScreenState extends State<LoginScreen> {
                                         strokeWidth: 2,
                                       ),
                                     )
-                                  : const Text(
-                                      'Login',
-                                      style: TextStyle(
+                                  : Text(
+                                      AppLanguage.instance.translate('Login'),
+                                      style: const TextStyle(
                                         fontSize: 17,
                                         fontWeight: FontWeight.bold,
                                       ),
@@ -320,25 +371,25 @@ class _LoginScreenState extends State<LoginScreen> {
                             alignment: WrapAlignment.center,
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
-                              const Text(
-                                "Don't have an account?",
-                                style: TextStyle(fontSize: 13),
+                              Text(
+                                AppLanguage.instance.translate("Don't have an account?"),
+                                style: const TextStyle(fontSize: 13),
                               ),
                               TextButton(
                                 onPressed: () {
                                   Navigator.push(
                                     context,
                                     MaterialPageRoute(
-                                      builder: (context) =>
-                                          const RegisterScreen(
+                                      builder: (context) => RegisterScreen(
                                         selectedLanguage: 'मराठी',
+                                        portalMode: widget.portalMode,
                                       ),
                                     ),
                                   );
                                 },
-                                child: const Text(
-                                  'Register',
-                                  style: TextStyle(
+                                child: Text(
+                                  AppLanguage.instance.translate('Register'),
+                                  style: const TextStyle(
                                     color: green,
                                     fontWeight: FontWeight.bold,
                                   ),
